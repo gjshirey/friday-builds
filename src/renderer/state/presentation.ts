@@ -60,7 +60,11 @@ export const voteCategories = [
 ] as const;
 
 export function voterIdFor(auth: AuthSession) {
-  return auth.user?.login.toLowerCase() ?? 'local';
+  return auth.user ? 'gh-' + auth.user.login.toLowerCase() : 'local-player';
+}
+
+export function voterNameFor(auth: AuthSession) {
+  return auth.user ? (auth.user.name || auth.user.login) : 'Local Player';
 }
 
 export function rankGames(games: GameProject[], votes: GameVote[], category: VoteCategory) {

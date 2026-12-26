@@ -5,7 +5,7 @@ import type { DownloadProgress, GameProject, InstalledGame, Jam, JamConfigDocume
 import { isNewerVersion, normalizeVersion, slugify } from '@shared/utils/semver';
 import { createPreviewData } from './preview-data';
 import { createPreviewSourcePicker } from './preview-source';
-import { voterIdFor } from '../state/presentation';
+import { voterIdFor, voterNameFor } from '../state/presentation';
 
 function createEvent<T>() {
   const listeners = new Set<(value: T) => void>();
@@ -168,7 +168,7 @@ function createPreviewApi(): FridayBuildsApi {
         if (getGame(input.gameId).jamId !== input.jamId) throw new Error('This game belongs to a different week.');
         const voterId = voterIdFor(data.auth);
         const votes = data.config.votes.filter((vote) => vote.gameId !== input.gameId || vote.voterId !== voterId);
-        votes.push({ ...input, voterId, voterName: data.auth.user?.name || 'Local player', updatedAt: now() });
+        votes.push({ ...input, voterId, voterName: voterNameFor(data.auth), updatedAt: now() });
         return saveConfig({ ...data.config, votes });
       },
       async suggestTheme(raw) {
@@ -176,8 +176,9 @@ function createPreviewApi(): FridayBuildsApi {
         if (data.config.themeNominations.some((item) => item.title.toLowerCase() === input.title.toLowerCase())) {
           throw new Error('This theme has already been proposed.');
         }
+        const voterId = voterIdFor(data.auth);
         const nomination = {
-          ...input, id: crypto.randomUUID(), proposedBy: voterIdFor(data.auth), voterIds: [], createdAt: now(),
+          ...input, id: crypto.randomUUID(), proposedBy: voterNameFor(data.auth), voterIds: [voterId], createdAt: now(),
         };
         return saveConfig({ ...data.config, themeNominations: [...data.config.themeNominations, nomination] });
       },
@@ -188,7 +189,10 @@ function createPreviewApi(): FridayBuildsApi {
         return saveConfig({ ...data.config, themeNominations: data.config.themeNominations.map((item) => item.id === id ? { ...item, voterIds } : item) });
       },
       async removeThemeNomination(id) {
-        if (getNomination(id).proposedBy !== voterIdFor(data.auth)) throw new Error('Only the person who pitched the theme can remove it.');
+        const proposer = getNomination(id).proposedBy;
+        if (proposer !== voterNameFor(data.auth) && proposer !== voterIdFor(data.auth)) {
+          throw new Error('Only the person who pitched the theme can remove it.');
+        }
         return saveConfig({ ...data.config, themeNominations: data.config.themeNominations.filter((item) => item.id !== id) });
       },
     },

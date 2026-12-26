@@ -6,7 +6,7 @@ import { ArtworkVisual } from '../components/ArtworkVisual';
 import { ArchiveWeekModal, WeekForm } from '../components/JamModals';
 import { Button, EmptyState, Field, PageHeading, StatusPill } from '../components/ui';
 import { useSnapshot } from '../state/AppContext';
-import { findDeveloper, leadingGames, voteCategories, voterIdFor } from '../state/presentation';
+import { findDeveloper, leadingGames, voteCategories, voterIdFor, voterNameFor } from '../state/presentation';
 
 const starValues = [1, 2, 3, 4, 5];
 const emptyScores = { overall: 0, theme: 0, fun: 0, art: 0 };
@@ -87,7 +87,7 @@ function RatingCard({ game, voterId, selected }: { game: GameProject; voterId: s
   </article>;
 }
 
-function ThemeBallot({ voterId, startWeek }: { voterId: string; startWeek: (theme: ThemeNomination) => void }) {
+function ThemeBallot({ voterId, voterName, startWeek }: { voterId: string; voterName: string; startWeek: (theme: ThemeNomination) => void }) {
   const { data, actions, pending } = useSnapshot();
   const [title, setTitle] = useState('');
   const [pitch, setPitch] = useState('');
@@ -133,7 +133,7 @@ function ThemeBallot({ voterId, startWeek }: { voterId: string; startWeek: (them
               {voted ? <Check /> : <ArrowUp />} {voted ? 'Voted' : 'Upvote'} <span className="mono">{theme.voterIds.length}</span>
             </Button>
             <Button size="small" variant="ghost" onClick={() => startWeek(theme)}>Use Theme</Button>
-            {theme.proposedBy === voterId && <Button variant="ghost" size="icon" aria-label={'Remove theme ' + theme.title}
+            {(theme.proposedBy === voterName || theme.proposedBy === voterId) && <Button variant="ghost" size="icon" aria-label={'Remove theme ' + theme.title}
               disabled={busy} onClick={() => void actions.removeThemeNomination(theme.id)}><Trash2 /></Button>}
           </div>
         </li>;
@@ -157,6 +157,7 @@ export function VotingView({ initialWeek, gameId, themeBallot, onWeekStarted }: 
   const projects = data.config.games.filter((game) => game.jamId === jam?.id);
   const votes = data.config.votes.filter((vote) => vote.jamId === jam?.id);
   const voter = voterIdFor(data.auth);
+  const voterName = voterNameFor(data.auth);
   const close = () => setDialog(undefined);
 
   return <>
@@ -182,7 +183,7 @@ export function VotingView({ initialWeek, gameId, themeBallot, onWeekStarted }: 
         {projects.length ? <div className="ratings-list">{projects.map((game) => <RatingCard key={voter + ':' + game.id} game={game} voterId={voter} selected={game.id === gameId} />)}</div>
           : <EmptyState icon={<Star />} title="No games to rate yet">Entries appear here as builds are published.</EmptyState>}
       </> : <EmptyState icon={<Star />} title="No weeks to vote on" action={<Button variant="primary" onClick={() => setDialog({ type: 'create' })}><CalendarPlus /> Start Week #1</Button>} />}
-    </div> : <ThemeBallot voterId={voter} startWeek={(theme) => setDialog({ type: 'create', theme })} />}
+    </div> : <ThemeBallot voterId={voter} voterName={voterName} startWeek={(theme) => setDialog({ type: 'create', theme })} />}
     {dialog?.type === 'create' && <WeekForm theme={dialog.theme} close={close} onCreated={onWeekStarted} />}
     {dialog?.type === 'edit' && <WeekForm jam={dialog.jam} close={close} />}
     {dialog?.type === 'archive' && <ArchiveWeekModal jam={dialog.jam} close={close} />}

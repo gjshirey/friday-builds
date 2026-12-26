@@ -6,12 +6,12 @@ Friends can run weekly game jams, track active projects and devlogs, publish eng
 
 ## Highlights
 
-- **Dashboard**: Featured active jam panel with live countdown timer, theme, rules, recommended engines, participating developers, active builds, and archived jam history.
-- **Developer Workspaces**: Per-game tabs with GitHub commit & release feeds, status tracking, description & screenshot editing, devlogs, and one-click access to local project folders.
-- **Jam Manager**: Create weekly jams, register developers and GitHub game repositories (with live repository discovery), and archive completed jams while permanently retaining their games in the library.
-- **Game Library**: Permanent collection across all active and archived jams with search, install/update filters, streaming download progress, SHA-256 verification, safe ZIP extraction, launching, updates, and uninstall.
+- **Clean Slate & Simple Flow**: Connect with GitHub → see **This Week's Theme** → **Deploy a Game** → browse **Library by Week / Theme** → **Vote** on entries and next week's theme. Starts completely clean with zero pre-seeded demo accounts.
+- **Non-Coder One-Click Game Deploy**: Pick any exported game folder or `.zip` file (`.exe`, HTML5 `index.html`, or `.cmd`) — Friday Builds auto-detects the playable executable, generates `friday-builds.manifest.json` + SHA-256, zips it, and publishes straight to GitHub Releases (or local builds when offline) with zero Git CLI or YAML required.
+- **Library by Week / Theme**: Permanent collection grouped cleanly by week and theme with quick week jump pills, winner badges, search, install/update filters, streaming download progress, SHA-256 verification, safe ZIP extraction, launching, updates, and uninstall.
+- **Jam Voting System**: Rate jam entries 1–5 stars across **Overall**, **Theme Fit**, **Fun**, and **Art & Vibe** with live category standings, plus pitch and upvote **Next Week's Theme** and launch the next jam directly from the winning idea.
+- **Creator Tools (Workspaces)**: Optional per-game view for developers who want GitHub commit feeds, devlogs, screenshots, and local project folder links.
 - **Secure & Lightweight**: GitHub credentials are encrypted via Electron's OS-backed `safeStorage` (Windows DPAPI) in the main process and are never stored in plaintext or exposed to the renderer.
-- **Demo Mode Included**: Ships with sample jam data (`Signal Horizon` & `Clockwork Echoes`) and two playable Windows micro-game fixtures (`Signal Drift` v1.0.0 / v1.1.0 and `Ember Courier` v1.0.0) so you can exercise the full install → launch → update → archive workflow immediately offline.
 
 ## Quick Start (Development)
 

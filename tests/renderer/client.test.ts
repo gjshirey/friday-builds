@@ -76,6 +76,7 @@ describe('renderer IPC client', () => {
   });
 
   it('inspects a picked ZIP, recommends a playable file, and publishes a build to the week', async () => {
+    vi.useRealTimers();
     const api = (await import('../../src/renderer/api/client')).getClient();
     const { id: jamId } = await createWeek(api);
     pickFiles([]);
@@ -156,11 +157,11 @@ describe('renderer IPC client', () => {
     const api = (await import('../../src/renderer/api/client')).getClient();
     const suggested = await api.voting.suggestTheme({ title: 'Tiny Worlds', pitch: 'Build on a smaller scale.' });
     const [nomination] = suggested.themeNominations;
-    expect(nomination).toMatchObject({ title: 'Tiny Worlds', pitch: 'Build on a smaller scale.', voterIds: [] });
-    const voted = await api.voting.toggleThemeVote(nomination.id);
-    expect(voted.themeNominations[0].voterIds).toHaveLength(1);
+    expect(nomination).toMatchObject({ title: 'Tiny Worlds', pitch: 'Build on a smaller scale.', voterIds: ['local-player'] });
     const undone = await api.voting.toggleThemeVote(nomination.id);
     expect(undone.themeNominations[0].voterIds).toEqual([]);
+    const revoted = await api.voting.toggleThemeVote(nomination.id);
+    expect(revoted.themeNominations[0].voterIds).toEqual(['local-player']);
     expect((await api.voting.removeThemeNomination(nomination.id)).themeNominations).toEqual([]);
   });
 
