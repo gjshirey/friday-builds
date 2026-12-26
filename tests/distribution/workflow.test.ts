@@ -70,7 +70,7 @@ describe('build distribution workflow', () => {
     root = await mkdtemp(path.join(os.tmpdir(), 'friday workflow & '));
     localBuildsDir = path.join(root, 'local-builds');
     const settings: AppSettings = {
-      installRootDir: path.join(root, 'games'), configRepo: null, githubOAuthClientId: '',
+      installRootDir: path.join(root, 'games'), configRepo: null, launcherRepo: null, githubOAuthClientId: '',
       autoCheckReleasesOnLaunch: true, syncIntervalMinutes: 15, localProjectFolders: {},
       launchMinimizesLauncher: false, demoModeEnabled: false,
     };

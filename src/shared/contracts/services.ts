@@ -13,6 +13,7 @@ import type {
   InspectBuildSourceResult,
   InstalledGame,
   JamConfigDocument,
+  LauncherUpdateState,
   RegisterGameInput,
   ReleaseInfo,
   RepoDiscoveryResult,
@@ -93,4 +94,11 @@ export interface IBuildDistributionService {
   getRunningGames(): RunningGameSession[];
   onDownloadProgress(cb: (progress: DownloadProgress) => void): () => void;
   onRunningGamesChanged(cb: (sessions: RunningGameSession[]) => void): () => void;
+}
+
+export interface ILauncherUpdaterService {
+  getState(): LauncherUpdateState;
+  checkForUpdates(): Promise<LauncherUpdateState>;
+  downloadAndInstall(): Promise<void>;
+  onStateChanged(cb: (state: LauncherUpdateState) => void): () => void;
 }

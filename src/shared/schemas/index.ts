@@ -164,15 +164,21 @@ export const configRepoRefSchema = z.object({
   filePath: z.string().min(1).default('friday-builds.json'),
 });
 
+export const launcherRepoRefSchema = z.object({
+  owner: z.string().min(1),
+  repo: z.string().min(1),
+});
+
 export const appSettingsSchema = z.object({
   installRootDir: z.string().min(1),
   configRepo: configRepoRefSchema.nullable(),
+  launcherRepo: launcherRepoRefSchema.nullable().default({ owner: 'gjshirey', repo: 'friday-builds' }),
   githubOAuthClientId: z.string().default(''),
   autoCheckReleasesOnLaunch: z.boolean().default(true),
   syncIntervalMinutes: z.number().int().min(1).max(1440).default(15),
   localProjectFolders: z.record(z.string(), z.string()).default({}),
   launchMinimizesLauncher: z.boolean().default(false),
-  demoModeEnabled: z.boolean().default(true),
+  demoModeEnabled: z.boolean().default(false),
 });
 
 export const createJamInputSchema = z.object({

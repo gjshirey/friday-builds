@@ -35,13 +35,22 @@ function Titlebar({ openSettings }: { openSettings: () => void }) {
   const { data, actions, pending, preview } = useApp();
   const auth = data?.auth;
   const sync = data?.syncStatus;
+  const update = data?.launcherUpdate;
   const syncing = pending.has('sync') || sync?.state === 'syncing';
   const connected = auth?.mode === 'github' && auth.authenticated;
   const lastSynced = sync?.lastSyncedAt ? dateLabel(sync.lastSyncedAt, true) : 'Never';
+  const showUpdate = update && (update.phase === 'available' || update.phase === 'downloading');
   return <header className="titlebar">
     <div className="brand"><Emblem /><span>Friday<span className="brand-accent"> Builds</span></span></div>
     <div className="titlebar-actions">
       {data && <>
+        {showUpdate && <button className="titlebar-account" type="button" onClick={openSettings} aria-label="Launcher update available">
+          <StatusPill tone="amber" dot>
+            {update.phase === 'downloading'
+              ? 'Updating ' + (update.downloadPercent ?? 0) + '%'
+              : 'Update v' + update.latestVersion}
+          </StatusPill>
+        </button>}
         {connected && data.settings.configRepo && <button className="titlebar-sync" type="button" onClick={() => void actions.sync()} disabled={syncing} aria-label="Sync now" title={sync?.error ?? ('Last synced: ' + lastSynced)}>
           <RefreshCw size={14} className={syncing ? 'spin' : ''} />
           <span>{syncing ? 'Syncing…' : sync?.state === 'error' ? 'Sync failed' : sync?.lastSyncedAt ? 'Synced ' + lastSynced : 'Sync now'}</span>

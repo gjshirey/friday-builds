@@ -169,6 +169,22 @@ function createActions(
     }, { success: 'Build uninstalled.' }),
     openInstallFolder: (id: string) => execute('install-folder:' + id, () => pathAction(api.library.openInstallFolder(id))),
     clearInstallError: (id: string) => setInstallError(id, null),
+    checkLauncherUpdate: () => execute('updater-check', async () => {
+      const state = await api.updater.checkForUpdates();
+      apply((snapshot) => ({ ...snapshot, launcherUpdate: state }));
+      if (state.phase === 'available' && state.latestVersion) {
+        notify('Friday Builds v' + state.latestVersion + ' is available.', 'info');
+      } else if (state.phase === 'up-to-date') {
+        notify('Friday Builds is up to date.', 'info');
+      } else if (state.phase === 'error' && state.error) {
+        notify(state.error, 'error');
+      }
+      return state;
+    }),
+    installLauncherUpdate: () => execute('updater-install', async () => {
+      await api.updater.downloadAndInstall();
+      notify('Starting installer…', 'info');
+    }),
   };
 }
 
@@ -229,6 +245,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const unsubscribers = [
       api.events.onConfigUpdated((config) => applyEvent((snapshot) => ({ ...snapshot, config }))),
       api.events.onSyncStatusChanged((syncStatus) => applyEvent((snapshot) => ({ ...snapshot, syncStatus }))),
+      api.events.onLauncherUpdateChanged((launcherUpdate) => applyEvent((snapshot) => ({ ...snapshot, launcherUpdate }))),
       api.events.onRunningGamesChanged((runningGames) => {
         const stopped = knownRunning?.filter((session) => !runningGames.some((current) => current.gameId === session.gameId)) ?? [];
         knownRunning = runningGames;

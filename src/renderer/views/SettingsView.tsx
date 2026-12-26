@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
-  Copy, ExternalLink, FolderOpen, Github, HardDrive, KeyRound, LogOut,
+  ArrowDownToLine, Copy, ExternalLink, FolderOpen, Github, HardDrive, KeyRound, LogOut,
   RefreshCw, Settings2,
 } from 'lucide-react';
 import type { ConfigRepoRef, DeviceFlowStartResult } from '@shared/types/domain';
-import { Button, ErrorBanner, Field, PageHeading, StatusPill } from '../components/ui';
+import { formatBytes } from '@shared/utils/semver';
+import { Button, ErrorBanner, Field, PageHeading, ProgressBar, StatusPill } from '../components/ui';
 import { useSnapshot } from '../state/AppContext';
 import { dateLabel, messageFromError } from '../state/presentation';
 
@@ -198,6 +199,53 @@ function ConfigRepository({ config }: { config: ConfigRepoRef | null }) {
   </section>;
 }
 
+function LauncherUpdatesCard() {
+  const { data, actions, pending, preview } = useSnapshot();
+  const update = data.launcherUpdate;
+  const repo = data.settings.launcherRepo;
+  const checking = pending.has('updater-check') || update.phase === 'checking';
+  const installing = pending.has('updater-install') || update.phase === 'downloading';
+  return <section className="panel settings-panel">
+    <div className="section-heading">
+      <div>
+        <h2><ArrowDownToLine size={18} /> Launcher Updates</h2>
+        <p>Current version <span className="mono">v{data.appVersion}</span>{repo ? ' · ' + repo.owner + '/' + repo.repo : ''}</p>
+      </div>
+      <StatusPill tone={update.phase === 'available' || update.phase === 'downloading' ? 'amber' : update.phase === 'up-to-date' ? 'mint' : update.phase === 'error' ? 'error' : 'neutral'} dot>
+        {({
+          idle: 'Ready',
+          checking: 'Checking…',
+          'up-to-date': 'Up to date',
+          available: 'v' + (update.latestVersion ?? '') + ' available',
+          downloading: 'Downloading ' + (update.downloadPercent ?? 0) + '%',
+          ready: 'Launching installer',
+          error: 'Check failed',
+        })[update.phase]}
+      </StatusPill>
+    </div>
+    {update.phase === 'downloading' && <ProgressBar value={update.downloadPercent ?? 0} label="Downloading launcher update" />}
+    {update.phase === 'available' && <div className="stack">
+      <p><strong>{update.releaseName ?? 'Friday Builds v' + update.latestVersion}</strong>{update.installerSize ? ' · ' + formatBytes(update.installerSize) : ''}</p>
+      {update.releaseNotes && <p className="release-notes">{update.releaseNotes}</p>}
+    </div>}
+    {update.phase === 'error' && update.error && <ErrorBanner>{update.error}</ErrorBanner>}
+    <div className="button-row split">
+      <div className="button-row">
+        {update.phase === 'available' && <Button variant="primary" disabled={preview || installing} busy={installing} onClick={() => void actions.installLauncherUpdate()}>
+          <ArrowDownToLine /> Update &amp; Restart
+        </Button>}
+        <Button variant="secondary" disabled={installing} busy={checking} onClick={() => void actions.checkLauncherUpdate()}>
+          <RefreshCw /> Check for updates
+        </Button>
+        {update.releaseUrl && <Button variant="ghost" size="small" onClick={() => void actions.openExternal(update.releaseUrl!)}>
+          <ExternalLink /> Release notes
+        </Button>}
+      </div>
+      <p className="muted">Last checked {update.checkedAt ? dateLabel(update.checkedAt, true) : 'never'}</p>
+    </div>
+  </section>;
+}
+
 export function SettingsView() {
   const { data, actions, pending, preview } = useSnapshot();
   const settings = data.settings;
@@ -208,6 +256,7 @@ export function SettingsView() {
     <div className="settings-grid">
       <GithubAuthentication />
       <ConfigRepository key={JSON.stringify(config)} config={config} />
+      <LauncherUpdatesCard />
       <section className="panel settings-panel">
         <div className="section-heading"><div><h2><HardDrive size={18} /> Install Directory</h2><p>New game installations will use this folder.</p></div></div>
         <p className="folder-path">{settings.installRootDir}</p>

@@ -242,12 +242,38 @@ export interface ConfigRepoRef {
 export interface AppSettings {
   installRootDir: string;
   configRepo: ConfigRepoRef | null;
+  launcherRepo: Pick<ConfigRepoRef, 'owner' | 'repo'> | null;
   githubOAuthClientId: string;
   autoCheckReleasesOnLaunch: boolean;
   syncIntervalMinutes: number;
   localProjectFolders: Record<string, string>;
   launchMinimizesLauncher: boolean;
   demoModeEnabled: boolean;
+}
+
+export type LauncherUpdatePhase =
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'available'
+  | 'downloading'
+  | 'ready'
+  | 'error';
+
+export interface LauncherUpdateState {
+  phase: LauncherUpdatePhase;
+  currentVersion: string;
+  latestVersion?: string;
+  releaseName?: string;
+  releaseNotes?: string;
+  releaseUrl?: string;
+  publishedAt?: string;
+  installerName?: string;
+  installerSize?: number;
+  downloadPercent?: number;
+  downloadedInstallerPath?: string;
+  checkedAt?: string;
+  error?: string;
 }
 
 export interface SyncStatus {
@@ -265,6 +291,7 @@ export interface AppBootstrapData {
   installedGames: Record<string, InstalledGame>;
   activeDownloads: DownloadProgress[];
   runningGames: RunningGameSession[];
+  launcherUpdate: LauncherUpdateState;
   appVersion: string;
   platform: string;
 }

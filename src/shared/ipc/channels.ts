@@ -15,6 +15,7 @@ import type {
   InstallGameInput,
   InstalledGame,
   JamConfigDocument,
+  LauncherUpdateState,
   PathActionResult,
   RegisterGameInput,
   RepoDiscoveryResult,
@@ -73,10 +74,15 @@ export const IPC_CHANNELS = {
   SETTINGS_UPDATE: 'settings:update',
   SETTINGS_SET_LOCAL_PROJECT_FOLDER: 'settings:setLocalProjectFolder',
 
+  UPDATER_GET_STATE: 'updater:getState',
+  UPDATER_CHECK: 'updater:check',
+  UPDATER_DOWNLOAD_AND_INSTALL: 'updater:downloadAndInstall',
+
   EVENT_DOWNLOAD_PROGRESS: 'event:downloadProgress',
   EVENT_RUNNING_GAMES_CHANGED: 'event:runningGamesChanged',
   EVENT_SYNC_STATUS_CHANGED: 'event:syncStatusChanged',
   EVENT_CONFIG_UPDATED: 'event:configUpdated',
+  EVENT_LAUNCHER_UPDATE_CHANGED: 'event:launcherUpdateChanged',
 } as const;
 
 export interface FridayBuildsApi {
@@ -134,10 +140,16 @@ export interface FridayBuildsApi {
     update(patch: Partial<AppSettings>): Promise<AppSettings>;
     setLocalProjectFolder(gameId: string, folderPath: string | null): Promise<AppSettings>;
   };
+  updater: {
+    getState(): Promise<LauncherUpdateState>;
+    checkForUpdates(): Promise<LauncherUpdateState>;
+    downloadAndInstall(): Promise<void>;
+  };
   events: {
     onDownloadProgress(cb: (progress: DownloadProgress) => void): () => void;
     onRunningGamesChanged(cb: (sessions: RunningGameSession[]) => void): () => void;
     onSyncStatusChanged(cb: (status: SyncStatus) => void): () => void;
     onConfigUpdated(cb: (config: JamConfigDocument) => void): () => void;
+    onLauncherUpdateChanged(cb: (state: LauncherUpdateState) => void): () => void;
   };
 }

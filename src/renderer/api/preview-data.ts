@@ -4,7 +4,8 @@ export function createPreviewData(): AppBootstrapData {
   return {
     auth: { authenticated: false, mode: 'github', user: null, scopes: [], storageBackend: 'memory' },
     settings: {
-      installRootDir: 'C:\\Friday Builds\\Games', configRepo: null, githubOAuthClientId: '',
+      installRootDir: 'C:\\Friday Builds\\Games', configRepo: null,
+      launcherRepo: { owner: 'gjshirey', repo: 'friday-builds' }, githubOAuthClientId: '',
       syncIntervalMinutes: 15, localProjectFolders: {}, launchMinimizesLauncher: false,
       demoModeEnabled: false, autoCheckReleasesOnLaunch: true,
     },
@@ -14,6 +15,7 @@ export function createPreviewData(): AppBootstrapData {
       activeJamId: null, developers: [], jams: [], games: [], votes: [], themeNominations: [],
     },
     installedGames: {}, activeDownloads: [], runningGames: [],
+    launcherUpdate: { phase: 'idle', currentVersion: '0.1.0' },
     appVersion: '0.1.0', platform: 'browser',
   };
 }

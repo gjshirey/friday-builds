@@ -62,11 +62,17 @@ const api: FridayBuildsApi = {
     update: (patch) => ipcRenderer.invoke(channels.SETTINGS_UPDATE, patch),
     setLocalProjectFolder: (gameId, folder) => ipcRenderer.invoke(channels.SETTINGS_SET_LOCAL_PROJECT_FOLDER, gameId, folder),
   },
+  updater: {
+    getState: () => ipcRenderer.invoke(channels.UPDATER_GET_STATE),
+    checkForUpdates: () => ipcRenderer.invoke(channels.UPDATER_CHECK),
+    downloadAndInstall: () => ipcRenderer.invoke(channels.UPDATER_DOWNLOAD_AND_INSTALL),
+  },
   events: {
     onDownloadProgress: (callback) => subscribe(channels.EVENT_DOWNLOAD_PROGRESS, callback),
     onRunningGamesChanged: (callback) => subscribe(channels.EVENT_RUNNING_GAMES_CHANGED, callback),
     onSyncStatusChanged: (callback) => subscribe(channels.EVENT_SYNC_STATUS_CHANGED, callback),
     onConfigUpdated: (callback) => subscribe(channels.EVENT_CONFIG_UPDATED, callback),
+    onLauncherUpdateChanged: (callback) => subscribe(channels.EVENT_LAUNCHER_UPDATE_CHANGED, callback),
   },
 };
 

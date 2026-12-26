@@ -6,6 +6,7 @@ import { ElectronSecretStore } from './ipc/electronSecretStore';
 import { registerIpcHandlers } from './ipc/registerIpcHandlers';
 import { createCoreServices } from './services';
 import { BuildDistributionService } from './services/distribution/buildDistributionService';
+import { LauncherUpdaterService } from './services/updater/launcherUpdater';
 
 let window: BrowserWindow | null = null;
 
@@ -36,11 +37,19 @@ async function start() {
   const core = createCoreServices({
     userDataDir,
     defaultInstallRootDir,
+    defaultConfigRepo: { owner: 'gjshirey', repo: 'friday-builds-jams', branch: 'main', filePath: 'friday-builds.json' },
     localBuildsDir,
     secretStore: new ElectronSecretStore(userDataDir),
   });
   const distribution = new BuildDistributionService(core);
-  const unregister = registerIpcHandlers({ ...core, distribution, getWindow: () => window, isRendererUrl });
+  const updater = new LauncherUpdaterService({
+    currentVersion: app.getVersion(),
+    updatesDir: path.join(userDataDir, 'updates'),
+    settingsStore: core.settingsStore,
+    authService: core.authService,
+    onQuitForInstall: () => app.quit(),
+  });
+  const unregister = registerIpcHandlers({ ...core, distribution, updater, getWindow: () => window, isRendererUrl });
   app.once('will-quit', unregister);
 
   async function createWindow() {
@@ -78,7 +87,9 @@ async function start() {
 
   await createWindow();
   void core.settingsStore.get().then(async (settings) => {
-    if (settings.autoCheckReleasesOnLaunch) await core.jamService.syncAll();
+    if (settings.autoCheckReleasesOnLaunch) {
+      await Promise.allSettled([core.jamService.syncAll(), updater.checkForUpdates()]);
+    }
   }).catch((error: unknown) => console.error('Could not sync releases at startup', error));
   app.on('activate', () => {
     if (!window) void createWindow().catch(reportStartupFailure);

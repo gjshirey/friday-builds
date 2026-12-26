@@ -1,7 +1,7 @@
 import type { FridayBuildsApi } from '@shared/ipc/channels';
 import { LOCAL_BUILD_PROTOCOL } from '@shared/constants/fixtures';
 import { castGameVoteInputSchema, createJamInputSchema, deployGameBuildInputSchema, suggestThemeInputSchema } from '@shared/schemas';
-import type { DownloadProgress, GameProject, InstalledGame, Jam, JamConfigDocument, ReleaseInfo, RunningGameSession, SyncStatus } from '@shared/types/domain';
+import type { DownloadProgress, GameProject, InstalledGame, Jam, JamConfigDocument, LauncherUpdateState, ReleaseInfo, RunningGameSession, SyncStatus } from '@shared/types/domain';
 import { isNewerVersion, normalizeVersion, slugify } from '@shared/utils/semver';
 import { createPreviewData } from './preview-data';
 import { createPreviewSourcePicker } from './preview-source';
@@ -24,6 +24,7 @@ function createPreviewApi(): FridayBuildsApi {
   const running = createEvent<RunningGameSession[]>();
   const sync = createEvent<SyncStatus>();
   const config = createEvent<JamConfigDocument>();
+  const launcherUpdate = createEvent<LauncherUpdateState>();
   const pending = new Map<string, () => void>();
   const sources = createPreviewSourcePicker();
   const now = () => new Date().toISOString();
@@ -343,11 +344,21 @@ function createPreviewApi(): FridayBuildsApi {
         return data.settings;
       },
     },
+    updater: {
+      async getState() { return data.launcherUpdate; },
+      async checkForUpdates() {
+        data.launcherUpdate = { phase: 'up-to-date', currentVersion: data.appVersion, checkedAt: now() };
+        launcherUpdate.emit(data.launcherUpdate);
+        return data.launcherUpdate;
+      },
+      async downloadAndInstall() { return requireDesktop('Launcher updates'); },
+    },
     events: {
       onDownloadProgress: downloads.subscribe,
       onRunningGamesChanged: running.subscribe,
       onSyncStatusChanged: sync.subscribe,
       onConfigUpdated: config.subscribe,
+      onLauncherUpdateChanged: launcherUpdate.subscribe,
     },
   };
 }

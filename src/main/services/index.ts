@@ -6,6 +6,7 @@ import type {
   ISecretStore,
   ISettingsStore,
 } from '@shared/contracts/services';
+import type { ConfigRepoRef } from '@shared/types/domain';
 import { AuthService } from './github/authService';
 import { GitHubClient } from './github/githubClient';
 import { JamService } from './jam/jamService';
@@ -16,6 +17,7 @@ import { SettingsStore } from './storage/settingsStore';
 export interface CoreServicesOptions {
   userDataDir: string;
   defaultInstallRootDir: string;
+  defaultConfigRepo?: ConfigRepoRef | null;
   localBuildsDir?: string;
   secretStore: ISecretStore;
 }
@@ -29,8 +31,14 @@ export interface CoreServices {
 }
 
 export function createCoreServices(options: CoreServicesOptions): CoreServices {
-  const { userDataDir, defaultInstallRootDir, secretStore, localBuildsDir = path.join(userDataDir, 'local-builds') } = options;
-  const settingsStore = new SettingsStore(userDataDir, defaultInstallRootDir);
+  const {
+    userDataDir,
+    defaultInstallRootDir,
+    defaultConfigRepo = null,
+    secretStore,
+    localBuildsDir = path.join(userDataDir, 'local-builds'),
+  } = options;
+  const settingsStore = new SettingsStore(userDataDir, defaultInstallRootDir, defaultConfigRepo);
   const installedGamesStore = new InstalledGamesStore(userDataDir);
   const github = new GitHubClient();
   const authService = new AuthService(userDataDir, settingsStore, secretStore, github);

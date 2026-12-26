@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron';
 import { z } from 'zod';
-import type { IBuildDistributionService } from '@shared/contracts/services';
+import type { IBuildDistributionService, ILauncherUpdaterService } from '@shared/contracts/services';
 import { IPC_CHANNELS as channels } from '@shared/ipc/channels';
 import {
   addDevlogInputSchema, appSettingsSchema, castGameVoteInputSchema, createJamInputSchema, deployGameBuildInputSchema,
@@ -30,6 +30,7 @@ const updateGame = gameProjectSchema.pick({
 
 interface IpcOptions extends CoreServices {
   distribution: IBuildDistributionService;
+  updater: ILauncherUpdaterService;
   getWindow: () => BrowserWindow | null;
   isRendererUrl: (url: string) => boolean;
 }
@@ -64,7 +65,7 @@ async function openDirectory(directory: string): Promise<PathActionResult> {
 }
 
 export function registerIpcHandlers({
-  settingsStore, installedGamesStore, authService, jamService, distribution, getWindow, isRendererUrl,
+  settingsStore, installedGamesStore, authService, jamService, distribution, updater, getWindow, isRendererUrl,
 }: IpcOptions): () => void {
   const handlers: Record<InvokeChannel, Handler> = {
     [channels.APP_GET_BOOTSTRAP]: async () => {
@@ -75,7 +76,7 @@ export function registerIpcHandlers({
       return {
         auth: publicSession(auth), settings, config, installedGames, syncStatus: jamService.getSyncStatus(),
         activeDownloads: distribution.getActiveDownloads(), runningGames: distribution.getRunningGames(),
-        appVersion: app.getVersion(), platform: process.platform,
+        launcherUpdate: updater.getState(), appVersion: app.getVersion(), platform: process.platform,
       };
     },
     [channels.APP_WINDOW_MINIMIZE]: (window) => window.minimize(),
@@ -191,6 +192,10 @@ export function registerIpcHandlers({
     [channels.SETTINGS_SET_LOCAL_PROJECT_FOLDER]: (_window, id, folder) => (
       settingsStore.setLocalProjectFolder(gameId.parse(id), localPath.nullable().parse(folder))
     ),
+
+    [channels.UPDATER_GET_STATE]: () => updater.getState(),
+    [channels.UPDATER_CHECK]: () => updater.checkForUpdates(),
+    [channels.UPDATER_DOWNLOAD_AND_INSTALL]: () => updater.downloadAndInstall(),
   };
 
   for (const [channel, handler] of Object.entries(handlers)) {
@@ -221,6 +226,7 @@ export function registerIpcHandlers({
     distribution.onRunningGamesChanged((sessions) => broadcast(channels.EVENT_RUNNING_GAMES_CHANGED, sessions)),
     jamService.onSyncStatusChanged((status) => broadcast(channels.EVENT_SYNC_STATUS_CHANGED, status)),
     jamService.onConfigUpdated((config) => broadcast(channels.EVENT_CONFIG_UPDATED, config)),
+    updater.onStateChanged((state) => broadcast(channels.EVENT_LAUNCHER_UPDATE_CHANGED, state)),
   ];
   return () => {
     for (const channel of Object.keys(handlers)) ipcMain.removeHandler(channel);

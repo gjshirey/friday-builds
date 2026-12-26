@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { ISettingsStore } from '@shared/contracts/services';
 import { appSettingsSchema } from '@shared/schemas';
-import type { AppSettings } from '@shared/types/domain';
+import type { AppSettings, ConfigRepoRef } from '@shared/types/domain';
 import { readJsonFile, SerialQueue, writeJsonFile } from './atomicJsonStore';
 
 export class SettingsStore implements ISettingsStore {
@@ -9,11 +9,12 @@ export class SettingsStore implements ISettingsStore {
   private readonly defaults: AppSettings;
   private readonly writes = new SerialQueue();
 
-  constructor(userDataDir: string, defaultInstallRootDir: string) {
+  constructor(userDataDir: string, defaultInstallRootDir: string, defaultConfigRepo: ConfigRepoRef | null = null) {
     this.filePath = join(userDataDir, 'settings.json');
     this.defaults = appSettingsSchema.parse({
       installRootDir: defaultInstallRootDir,
-      configRepo: null,
+      configRepo: defaultConfigRepo,
+      launcherRepo: { owner: 'gjshirey', repo: 'friday-builds' },
       demoModeEnabled: false,
     });
   }
