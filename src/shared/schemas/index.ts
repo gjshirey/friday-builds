@@ -1,0 +1,185 @@
+import { z } from 'zod';
+
+const safeRelativePathRegex = /^(?![\\/])(?![a-zA-Z]:)(?!.*\.\.(?:[\\/]|$)).+$/;
+
+export const developerSchema = z.object({
+  id: z.string().min(1),
+  githubUsername: z.string().min(1),
+  displayName: z.string().min(1),
+  role: z.string().optional(),
+  accentColor: z.string().min(4),
+  avatarUrl: z.string().optional(),
+});
+
+export const devlogEntrySchema = z.object({
+  id: z.string().min(1),
+  authorId: z.string().min(1),
+  title: z.string().min(1).max(160),
+  body: z.string().min(1).max(10000),
+  createdAt: z.string().min(1),
+  tags: z.array(z.string()).optional(),
+});
+
+export const commitSummarySchema = z.object({
+  sha: z.string().min(1),
+  shortSha: z.string().min(1),
+  message: z.string(),
+  author: z.string(),
+  date: z.string(),
+  url: z.string(),
+});
+
+export const releaseAssetSchema = z.object({
+  id: z.union([z.number(), z.string()]),
+  name: z.string().min(1),
+  size: z.number().nonnegative(),
+  downloadUrl: z.string().min(1),
+  contentType: z.string(),
+  sha256: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
+});
+
+export const releaseManifestSchema = z.object({
+  schemaVersion: z.literal(1),
+  gameId: z.string().min(1),
+  name: z.string().min(1),
+  version: z.string().min(1),
+  executable: z
+    .string()
+    .min(1)
+    .regex(safeRelativePathRegex, 'Executable must be a safe relative path within the archive'),
+  args: z.array(z.string()).optional(),
+  workingDir: z
+    .string()
+    .regex(safeRelativePathRegex, 'Working directory must be a safe relative path')
+    .optional(),
+  engine: z.string().optional(),
+  platform: z.literal('win32'),
+  minOsVersion: z.string().optional(),
+  sha256: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
+  notes: z.string().optional(),
+});
+
+export const releaseInfoSchema = z.object({
+  id: z.string().min(1),
+  tagName: z.string().min(1),
+  version: z.string().min(1),
+  name: z.string(),
+  body: z.string(),
+  publishedAt: z.string(),
+  htmlUrl: z.string(),
+  prerelease: z.boolean(),
+  buildAsset: releaseAssetSchema.nullable(),
+  manifestAsset: releaseAssetSchema.nullable(),
+  manifest: releaseManifestSchema.nullable().optional(),
+});
+
+export const gameProjectSchema = z.object({
+  id: z.string().min(1),
+  jamId: z.string().min(1),
+  title: z.string().min(1),
+  slug: z.string().min(1),
+  tagline: z.string(),
+  description: z.string(),
+  developerId: z.string().min(1),
+  repoOwner: z.string().min(1),
+  repoName: z.string().min(1),
+  repoUrl: z.string().min(1),
+  defaultBranch: z.string().min(1).default('main'),
+  engine: z.string().min(1),
+  status: z.enum(['concept', 'in-progress', 'playable', 'submitted', 'released']),
+  coverArtwork: z.string().optional(),
+  screenshots: z.array(z.string()).default([]),
+  tags: z.array(z.string()).default([]),
+  devlogs: z.array(devlogEntrySchema).default([]),
+  localFolderPath: z.string().optional(),
+  recentCommits: z.array(commitSummarySchema).optional(),
+  latestRelease: releaseInfoSchema.nullable().optional(),
+  releases: z.array(releaseInfoSchema).optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const jamSchema = z.object({
+  id: z.string().min(1),
+  number: z.number().int().positive(),
+  title: z.string().min(1),
+  theme: z.string().min(1),
+  description: z.string(),
+  rules: z.array(z.string()).default([]),
+  startsAt: z.string(),
+  deadlineAt: z.string(),
+  status: z.enum(['upcoming', 'active', 'archived']),
+  starterRepoUrl: z.string().optional(),
+  recommendedEngines: z.array(z.string()).default([]),
+  developers: z.array(developerSchema).default([]),
+  gameIds: z.array(z.string()).default([]),
+  bannerArtwork: z.string().optional(),
+  archivedAt: z.string().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const jamConfigDocumentSchema = z.object({
+  schemaVersion: z.literal(1),
+  communityName: z.string().min(1),
+  updatedAt: z.string(),
+  activeJamId: z.string().nullable(),
+  developers: z.array(developerSchema),
+  jams: z.array(jamSchema),
+  games: z.array(gameProjectSchema),
+});
+
+export const configRepoRefSchema = z.object({
+  owner: z.string().min(1),
+  repo: z.string().min(1),
+  branch: z.string().min(1).default('main'),
+  filePath: z.string().min(1).default('friday-builds.json'),
+});
+
+export const appSettingsSchema = z.object({
+  installRootDir: z.string().min(1),
+  configRepo: configRepoRefSchema.nullable(),
+  githubOAuthClientId: z.string().default(''),
+  autoCheckReleasesOnLaunch: z.boolean().default(true),
+  syncIntervalMinutes: z.number().int().min(1).max(1440).default(15),
+  localProjectFolders: z.record(z.string(), z.string()).default({}),
+  launchMinimizesLauncher: z.boolean().default(false),
+  demoModeEnabled: z.boolean().default(true),
+});
+
+export const createJamInputSchema = z.object({
+  title: z.string().min(2).max(120),
+  theme: z.string().min(2).max(120),
+  description: z.string().max(4000).default(''),
+  rules: z.array(z.string().min(1)).default([]),
+  startsAt: z.string().min(1),
+  deadlineAt: z.string().min(1),
+  starterRepoUrl: z.string().optional(),
+  recommendedEngines: z.array(z.string()).default([]),
+  developers: z.array(developerSchema).default([]),
+  setAsActive: z.boolean().optional(),
+  bannerArtwork: z.string().optional(),
+});
+
+export const registerGameInputSchema = z.object({
+  jamId: z.string().min(1),
+  title: z.string().min(2).max(120),
+  tagline: z.string().max(240).default(''),
+  description: z.string().max(4000).default(''),
+  developerId: z.string().min(1),
+  repoOwner: z.string().min(1),
+  repoName: z.string().min(1),
+  defaultBranch: z.string().min(1).optional(),
+  engine: z.string().min(1),
+  status: z.enum(['concept', 'in-progress', 'playable', 'submitted', 'released']).optional(),
+  coverArtwork: z.string().optional(),
+  tags: z.array(z.string()).optional(),
+});
+
+export const addDevlogInputSchema = z.object({
+  gameId: z.string().min(1),
+  authorId: z.string().min(1),
+  title: z.string().min(2).max(160),
+  body: z.string().min(2).max(10000),
+  tags: z.array(z.string()).optional(),
+});

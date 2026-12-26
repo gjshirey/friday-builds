@@ -1,0 +1,329 @@
+export type AuthMode = 'github' | 'demo';
+
+export interface AuthUser {
+  login: string;
+  name: string;
+  avatarUrl?: string;
+  profileUrl?: string;
+}
+
+export interface AuthSession {
+  authenticated: boolean;
+  mode: AuthMode;
+  user: AuthUser | null;
+  scopes: string[];
+  storageBackend: 'safeStorage' | 'memory';
+}
+
+export interface DeviceFlowStartResult {
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  expiresIn: number;
+  interval: number;
+}
+
+export interface DeviceFlowPollResult {
+  status: 'pending' | 'slow_down' | 'authorized' | 'expired' | 'denied' | 'error';
+  session?: AuthSession;
+  error?: string;
+}
+
+export type JamStatus = 'upcoming' | 'active' | 'archived';
+
+export interface Developer {
+  id: string;
+  githubUsername: string;
+  displayName: string;
+  role?: string;
+  accentColor: string;
+  avatarUrl?: string;
+}
+
+export type GameStatus = 'concept' | 'in-progress' | 'playable' | 'submitted' | 'released';
+
+export interface DevlogEntry {
+  id: string;
+  authorId: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  tags?: string[];
+}
+
+export interface CommitSummary {
+  sha: string;
+  shortSha: string;
+  message: string;
+  author: string;
+  date: string;
+  url: string;
+}
+
+export interface ReleaseAsset {
+  id: number | string;
+  name: string;
+  size: number;
+  downloadUrl: string;
+  contentType: string;
+  sha256?: string;
+}
+
+export interface ReleaseManifest {
+  schemaVersion: 1;
+  gameId: string;
+  name: string;
+  version: string;
+  executable: string;
+  args?: string[];
+  workingDir?: string;
+  engine?: string;
+  platform: 'win32';
+  minOsVersion?: string;
+  sha256?: string;
+  notes?: string;
+}
+
+export interface ReleaseInfo {
+  id: string;
+  tagName: string;
+  version: string;
+  name: string;
+  body: string;
+  publishedAt: string;
+  htmlUrl: string;
+  prerelease: boolean;
+  buildAsset: ReleaseAsset | null;
+  manifestAsset: ReleaseAsset | null;
+  manifest?: ReleaseManifest | null;
+}
+
+export interface GameProject {
+  id: string;
+  jamId: string;
+  title: string;
+  slug: string;
+  tagline: string;
+  description: string;
+  developerId: string;
+  repoOwner: string;
+  repoName: string;
+  repoUrl: string;
+  defaultBranch: string;
+  engine: string;
+  status: GameStatus;
+  coverArtwork?: string;
+  screenshots: string[];
+  tags: string[];
+  devlogs: DevlogEntry[];
+  localFolderPath?: string;
+  recentCommits?: CommitSummary[];
+  latestRelease?: ReleaseInfo | null;
+  releases?: ReleaseInfo[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Jam {
+  id: string;
+  number: number;
+  title: string;
+  theme: string;
+  description: string;
+  rules: string[];
+  startsAt: string;
+  deadlineAt: string;
+  status: JamStatus;
+  starterRepoUrl?: string;
+  recommendedEngines: string[];
+  developers: Developer[];
+  gameIds: string[];
+  bannerArtwork?: string;
+  archivedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface JamConfigDocument {
+  schemaVersion: 1;
+  communityName: string;
+  updatedAt: string;
+  activeJamId: string | null;
+  developers: Developer[];
+  jams: Jam[];
+  games: GameProject[];
+}
+
+export type InstallState =
+  | 'not-installed'
+  | 'downloading'
+  | 'verifying'
+  | 'extracting'
+  | 'installed'
+  | 'update-available'
+  | 'running'
+  | 'error';
+
+export interface InstalledGame {
+  gameId: string;
+  version: string;
+  releaseTag: string;
+  installPath: string;
+  executablePath: string;
+  executableRelativePath: string;
+  manifest: ReleaseManifest;
+  installedAt: string;
+  lastPlayedAt?: string;
+  playTimeSeconds: number;
+  sizeBytes: number;
+  archiveSha256?: string;
+}
+
+export type DownloadPhase =
+  | 'queued'
+  | 'downloading'
+  | 'verifying'
+  | 'extracting'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export interface DownloadProgress {
+  taskId: string;
+  gameId: string;
+  releaseTag: string;
+  version: string;
+  phase: DownloadPhase;
+  bytesReceived: number;
+  totalBytes: number;
+  percent: number;
+  speedBytesPerSec: number;
+  message?: string;
+  error?: string;
+}
+
+export interface RunningGameSession {
+  gameId: string;
+  pid: number;
+  startedAt: string;
+  executablePath: string;
+}
+
+export interface ConfigRepoRef {
+  owner: string;
+  repo: string;
+  branch: string;
+  filePath: string;
+}
+
+export interface AppSettings {
+  installRootDir: string;
+  configRepo: ConfigRepoRef | null;
+  githubOAuthClientId: string;
+  autoCheckReleasesOnLaunch: boolean;
+  syncIntervalMinutes: number;
+  localProjectFolders: Record<string, string>;
+  launchMinimizesLauncher: boolean;
+  demoModeEnabled: boolean;
+}
+
+export interface SyncStatus {
+  state: 'idle' | 'syncing' | 'success' | 'error';
+  lastSyncedAt: string | null;
+  source: 'github' | 'cache' | 'demo';
+  error?: string;
+}
+
+export interface AppBootstrapData {
+  auth: AuthSession;
+  settings: AppSettings;
+  syncStatus: SyncStatus;
+  config: JamConfigDocument;
+  installedGames: Record<string, InstalledGame>;
+  activeDownloads: DownloadProgress[];
+  runningGames: RunningGameSession[];
+  appVersion: string;
+  platform: string;
+}
+
+export interface CreateJamInput {
+  title: string;
+  theme: string;
+  description: string;
+  rules: string[];
+  startsAt: string;
+  deadlineAt: string;
+  starterRepoUrl?: string;
+  recommendedEngines: string[];
+  developers: Developer[];
+  setAsActive?: boolean;
+  bannerArtwork?: string;
+}
+
+export interface UpdateJamInput {
+  jamId: string;
+  title?: string;
+  theme?: string;
+  description?: string;
+  rules?: string[];
+  deadlineAt?: string;
+  starterRepoUrl?: string;
+  recommendedEngines?: string[];
+  developers?: Developer[];
+  bannerArtwork?: string;
+}
+
+export interface RegisterGameInput {
+  jamId: string;
+  title: string;
+  tagline: string;
+  description: string;
+  developerId: string;
+  repoOwner: string;
+  repoName: string;
+  defaultBranch?: string;
+  engine: string;
+  status?: GameStatus;
+  coverArtwork?: string;
+  tags?: string[];
+}
+
+export interface UpdateGameInput {
+  gameId: string;
+  title?: string;
+  tagline?: string;
+  description?: string;
+  engine?: string;
+  status?: GameStatus;
+  coverArtwork?: string;
+  screenshots?: string[];
+  tags?: string[];
+}
+
+export interface AddDevlogInput {
+  gameId: string;
+  authorId: string;
+  title: string;
+  body: string;
+  tags?: string[];
+}
+
+export interface InstallGameInput {
+  gameId: string;
+  releaseTag?: string;
+}
+
+export interface RepoDiscoveryResult {
+  exists: boolean;
+  fullName: string;
+  description: string;
+  defaultBranch: string;
+  htmlUrl: string;
+  latestRelease: ReleaseInfo | null;
+  recentCommits: CommitSummary[];
+}
+
+export interface PathActionResult {
+  ok: boolean;
+  error?: string;
+}

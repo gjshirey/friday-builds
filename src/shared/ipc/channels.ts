@@ -1,0 +1,120 @@
+import type {
+  AddDevlogInput,
+  AppBootstrapData,
+  AppSettings,
+  AuthSession,
+  CreateJamInput,
+  DeviceFlowPollResult,
+  DeviceFlowStartResult,
+  DownloadProgress,
+  GameProject,
+  InstallGameInput,
+  InstalledGame,
+  JamConfigDocument,
+  PathActionResult,
+  RegisterGameInput,
+  RepoDiscoveryResult,
+  RunningGameSession,
+  SyncStatus,
+  UpdateGameInput,
+  UpdateJamInput,
+} from '../types/domain';
+
+export const IPC_CHANNELS = {
+  APP_GET_BOOTSTRAP: 'app:getBootstrap',
+  APP_WINDOW_MINIMIZE: 'app:windowMinimize',
+  APP_WINDOW_MAXIMIZE: 'app:windowMaximize',
+  APP_WINDOW_CLOSE: 'app:windowClose',
+  APP_OPEN_EXTERNAL: 'app:openExternal',
+  APP_OPEN_PATH: 'app:openPath',
+  APP_SELECT_FOLDER: 'app:selectFolder',
+
+  AUTH_GET_SESSION: 'auth:getSession',
+  AUTH_SIGN_IN_PAT: 'auth:signInWithPat',
+  AUTH_START_DEVICE_FLOW: 'auth:startDeviceFlow',
+  AUTH_POLL_DEVICE_FLOW: 'auth:pollDeviceFlow',
+  AUTH_ENABLE_DEMO_MODE: 'auth:enableDemoMode',
+  AUTH_SIGN_OUT: 'auth:signOut',
+
+  JAM_SYNC_ALL: 'jam:syncAll',
+  JAM_GET_CONFIG: 'jam:getConfig',
+  JAM_CREATE: 'jam:create',
+  JAM_UPDATE: 'jam:update',
+  JAM_ARCHIVE: 'jam:archive',
+  JAM_REGISTER_GAME: 'jam:registerGame',
+  JAM_UPDATE_GAME: 'jam:updateGame',
+  JAM_ADD_DEVLOG: 'jam:addDevlog',
+  JAM_REFRESH_GAME_ACTIVITY: 'jam:refreshGameActivity',
+  JAM_DISCOVER_REPO: 'jam:discoverRepo',
+  JAM_PUBLISH_SAMPLE_UPDATE: 'jam:publishSampleUpdate',
+
+  LIBRARY_LIST_INSTALLED: 'library:listInstalled',
+  LIBRARY_INSTALL_GAME: 'library:installGame',
+  LIBRARY_CANCEL_DOWNLOAD: 'library:cancelDownload',
+  LIBRARY_LAUNCH_GAME: 'library:launchGame',
+  LIBRARY_STOP_GAME: 'library:stopGame',
+  LIBRARY_UNINSTALL_GAME: 'library:uninstallGame',
+  LIBRARY_OPEN_INSTALL_FOLDER: 'library:openInstallFolder',
+
+  SETTINGS_GET: 'settings:get',
+  SETTINGS_UPDATE: 'settings:update',
+  SETTINGS_SET_LOCAL_PROJECT_FOLDER: 'settings:setLocalProjectFolder',
+
+  EVENT_DOWNLOAD_PROGRESS: 'event:downloadProgress',
+  EVENT_RUNNING_GAMES_CHANGED: 'event:runningGamesChanged',
+  EVENT_SYNC_STATUS_CHANGED: 'event:syncStatusChanged',
+  EVENT_CONFIG_UPDATED: 'event:configUpdated',
+} as const;
+
+export interface FridayBuildsApi {
+  app: {
+    getBootstrap(): Promise<AppBootstrapData>;
+    windowMinimize(): Promise<void>;
+    windowMaximize(): Promise<void>;
+    windowClose(): Promise<void>;
+    openExternal(url: string): Promise<void>;
+    openPath(localPath: string): Promise<PathActionResult>;
+    selectFolder(title?: string): Promise<string | null>;
+  };
+  auth: {
+    getSession(): Promise<AuthSession>;
+    signInWithPat(token: string): Promise<AuthSession>;
+    startDeviceFlow(clientId: string): Promise<DeviceFlowStartResult>;
+    pollDeviceFlow(clientId: string, deviceCode: string): Promise<DeviceFlowPollResult>;
+    enableDemoMode(): Promise<AuthSession>;
+    signOut(): Promise<AuthSession>;
+  };
+  jam: {
+    syncAll(force?: boolean): Promise<{ config: JamConfigDocument; syncStatus: SyncStatus }>;
+    getConfig(): Promise<JamConfigDocument>;
+    createJam(input: CreateJamInput): Promise<JamConfigDocument>;
+    updateJam(input: UpdateJamInput): Promise<JamConfigDocument>;
+    archiveJam(jamId: string): Promise<JamConfigDocument>;
+    registerGame(input: RegisterGameInput): Promise<JamConfigDocument>;
+    updateGame(input: UpdateGameInput): Promise<JamConfigDocument>;
+    addDevlog(input: AddDevlogInput): Promise<JamConfigDocument>;
+    refreshGameActivity(gameId: string): Promise<GameProject>;
+    discoverRepo(repoOwner: string, repoName: string): Promise<RepoDiscoveryResult>;
+    publishSampleUpdate(gameId: string): Promise<JamConfigDocument>;
+  };
+  library: {
+    listInstalled(): Promise<InstalledGame[]>;
+    installGame(input: InstallGameInput): Promise<InstalledGame>;
+    cancelDownload(gameId: string): Promise<void>;
+    launchGame(gameId: string): Promise<RunningGameSession>;
+    stopGame(gameId: string): Promise<void>;
+    uninstallGame(gameId: string): Promise<void>;
+    openInstallFolder(gameId: string): Promise<PathActionResult>;
+  };
+  settings: {
+    get(): Promise<AppSettings>;
+    update(patch: Partial<AppSettings>): Promise<AppSettings>;
+    setLocalProjectFolder(gameId: string, folderPath: string | null): Promise<AppSettings>;
+  };
+  events: {
+    onDownloadProgress(cb: (progress: DownloadProgress) => void): () => void;
+    onRunningGamesChanged(cb: (sessions: RunningGameSession[]) => void): () => void;
+    onSyncStatusChanged(cb: (status: SyncStatus) => void): () => void;
+    onConfigUpdated(cb: (config: JamConfigDocument) => void): () => void;
+  };
+}

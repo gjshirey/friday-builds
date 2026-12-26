@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-electron/
+release/
+coverage/
+.vite/
+*.log
+.DS_Store
+Thumbs.db
+fixtures/sample-game/dist/
+.env
+.env.local
