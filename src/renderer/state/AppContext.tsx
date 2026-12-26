@@ -1,0 +1,330 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import type {
+  AddDevlogInput, AppBootstrapData, AppSettings, AuthSession, CreateJamInput,
+  JamConfigDocument, RegisterGameInput, RunningGameSession, UpdateGameInput, UpdateJamInput,
+} from '@shared/types/domain';
+import { getClient, isPreview } from '../api/client';
+import { isActiveDownload, messageFromError } from './presentation';
+
+export interface Notice {
+  id: number;
+  message: string;
+  tone: 'error' | 'success' | 'info';
+}
+
+type SnapshotUpdate = (snapshot: AppBootstrapData) => AppBootstrapData;
+type Execute = <T>(key: string, work: () => Promise<T>, options?: { success?: string; reportError?: (message: string) => boolean }) => Promise<T | undefined>;
+
+function createActions(
+  api: ReturnType<typeof getClient>, apply: (change: SnapshotUpdate) => void, execute: Execute,
+  notify: (message: string, tone?: Notice['tone']) => void, cancelledInstalls: Set<string>,
+  setInstallError: (gameId: string, error: string | null) => void,
+) {
+  async function saveConfig(key: string, work: () => Promise<JamConfigDocument>, success: string) {
+    return execute(key, async () => {
+      const config = await work();
+      apply((snapshot) => ({ ...snapshot, config }));
+      return config;
+    }, { success });
+  }
+  async function saveSettings(work: () => Promise<AppSettings>) {
+    const settings = await work();
+    apply((snapshot) => ({ ...snapshot, settings }));
+    return settings;
+  }
+  async function reloadAuth(auth: AuthSession) {
+    apply((snapshot) => ({ ...snapshot, auth }));
+    try {
+      await saveSettings(() => api.settings.get());
+      const result = await api.jam.syncAll(true);
+      apply((snapshot) => ({ ...snapshot, ...result }));
+      if (result.syncStatus.error) notify(result.syncStatus.error, 'error');
+    } catch (error) {
+      notify(messageFromError(error), 'error');
+    }
+    return auth;
+  }
+  async function pathAction(work: ReturnType<typeof api.app.openPath>) {
+    const result = await work;
+    if (!result.ok) throw new Error(result.error ?? 'The folder could not be opened.');
+    return true;
+  }
+  return {
+    sync: () => execute('sync', async () => {
+      const result = await api.jam.syncAll(true);
+      apply((snapshot) => ({ ...snapshot, ...result }));
+      if (result.syncStatus.error) throw new Error(result.syncStatus.error);
+      return result;
+    }),
+    window: (control: 'minimize' | 'maximize' | 'close') => execute('window-' + control, async () => {
+      await ({ minimize: api.app.windowMinimize, maximize: api.app.windowMaximize, close: api.app.windowClose })[control]();
+    }),
+    openExternal: (url: string) => execute('external:' + url, () => api.app.openExternal(url)),
+    openPath: (path: string) => execute('open-path:' + path, () => pathAction(api.app.openPath(path))),
+    createJam: (input: CreateJamInput) => saveConfig('create-jam', () => api.jam.createJam(input), 'Jam created.'),
+    updateJam: (input: UpdateJamInput) => saveConfig('update-jam:' + input.jamId, () => api.jam.updateJam(input), 'Jam settings saved.'),
+    archiveJam: (id: string) => saveConfig('archive:' + id, () => api.jam.archiveJam(id), 'Jam archived. Its games are still in the library.'),
+    registerGame: (input: RegisterGameInput) => saveConfig('register:' + input.jamId, () => api.jam.registerGame(input), 'Game registered.'),
+    updateGame: (input: UpdateGameInput) => saveConfig('edit:' + input.gameId, () => api.jam.updateGame(input), 'Workspace saved.'),
+    addDevlog: (input: AddDevlogInput) => saveConfig('devlog:' + input.gameId, () => api.jam.addDevlog(input), 'Devlog posted.'),
+    publishSampleUpdate: (id: string) => saveConfig('sample:' + id, () => api.jam.publishSampleUpdate(id), 'Signal Drift v1.1.0 is available.'),
+    discoverRepo: (owner: string, repo: string) => execute('discover', () => api.jam.discoverRepo(owner, repo)),
+    refreshGame: (id: string) => execute('refresh:' + id, async () => {
+      const game = await api.jam.refreshGameActivity(id);
+      apply((snapshot) => ({
+        ...snapshot, config: {
+          ...snapshot.config, games: snapshot.config.games.map((item) => item.id === id ? {
+            ...item, recentCommits: game.recentCommits, latestRelease: game.latestRelease, releases: game.releases,
+          } : item),
+        },
+      }));
+      return game;
+    }, { success: 'Commits and releases refreshed.' }),
+    saveSettings: (patch: Partial<AppSettings>) => execute('settings', () => saveSettings(() => api.settings.update(patch)), { success: 'Settings saved.' }),
+    chooseInstallRoot: () => execute('settings', async () => {
+      const path = await api.app.selectFolder('Choose the game install directory');
+      if (path) {
+        const settings = await saveSettings(() => api.settings.update({ installRootDir: path }));
+        notify('Install directory saved.');
+        return settings;
+      }
+    }),
+    setLocalFolder: (id: string, remove = false) => execute('local-folder:' + id, async () => {
+      const path = remove ? null : await api.app.selectFolder('Choose the local project folder');
+      if (path || remove) {
+        const settings = await saveSettings(() => api.settings.setLocalProjectFolder(id, path));
+        apply((snapshot) => ({
+          ...snapshot, config: {
+            ...snapshot.config, games: snapshot.config.games.map((game) => game.id === id
+              ? { ...game, localFolderPath: settings.localProjectFolders[id] } : game),
+          },
+        }));
+        notify(remove ? 'Project folder unlinked.' : 'Project folder linked.');
+        return settings;
+      }
+    }),
+    signInWithPat: (token: string) => execute('auth', async () => {
+      try {
+        return await reloadAuth(await api.auth.signInWithPat(token));
+      } catch (error) {
+        const message = messageFromError(error);
+        throw new Error(message.includes(token) ? 'GitHub rejected the sign-in attempt.' : message);
+      }
+    }),
+    signOut: () => execute('auth', async () => reloadAuth(await api.auth.signOut())),
+    setDemoMode: (enabled: boolean) => execute('auth', async () => {
+      if (enabled) return reloadAuth(await api.auth.enableDemoMode());
+      await api.settings.update({ demoModeEnabled: false });
+      return reloadAuth(await api.auth.getSession());
+    }),
+    startDeviceFlow: (clientId: string) => execute('device-start', () => api.auth.startDeviceFlow(clientId)),
+    pollDeviceFlow: (clientId: string, deviceCode: string) => api.auth.pollDeviceFlow(clientId, deviceCode),
+    finishDeviceFlow: (auth: AuthSession) => execute('auth', () => reloadAuth(auth)),
+    install: (id: string, releaseTag?: string) => execute('install:' + id, async () => {
+      cancelledInstalls.delete(id);
+      setInstallError(id, null);
+      const installed = await api.library.installGame({ gameId: id, releaseTag });
+      apply((snapshot) => ({
+        ...snapshot, installedGames: { ...snapshot.installedGames, [id]: installed },
+        activeDownloads: snapshot.activeDownloads.filter((item) => item.gameId !== id),
+      }));
+      return installed;
+    }, {
+      success: 'Build installed.',
+      reportError: (message) => {
+        if (cancelledInstalls.delete(id) || /\bcancell?ed\b/i.test(message)) return false;
+        setInstallError(id, message);
+        return true;
+      },
+    }),
+    cancel: (id: string) => execute('cancel:' + id, async () => {
+      cancelledInstalls.add(id);
+      try {
+        await api.library.cancelDownload(id);
+        notify('Installation cancelled.', 'info');
+      } catch (error) {
+        cancelledInstalls.delete(id);
+        throw error;
+      }
+    }),
+    launch: (id: string) => execute('launch:' + id, async () => {
+      // Running sessions are updated by the IPC event, including games that exit immediately.
+      return api.library.launchGame(id);
+    }),
+    stop: (id: string) => execute('stop:' + id, () => api.library.stopGame(id)),
+    uninstall: (id: string) => execute('uninstall:' + id, async () => {
+      await api.library.uninstallGame(id);
+      apply((snapshot) => {
+        const installedGames = { ...snapshot.installedGames };
+        delete installedGames[id];
+        return { ...snapshot, installedGames };
+      });
+      setInstallError(id, null);
+      return true;
+    }, { success: 'Build uninstalled.' }),
+    openInstallFolder: (id: string) => execute('install-folder:' + id, () => pathAction(api.library.openInstallFolder(id))),
+    clearInstallError: (id: string) => setInstallError(id, null),
+  };
+}
+
+interface AppState {
+  data: AppBootstrapData | null;
+  loading: boolean;
+  bootError: string | null;
+  retryBootstrap: () => void;
+  preview: boolean;
+  pending: ReadonlySet<string>;
+  actions: ReturnType<typeof createActions>;
+  installErrors: Record<string, string>;
+  notices: Notice[];
+  notify: (message: string, tone?: Notice['tone']) => void;
+  dismiss: (id: number) => void;
+}
+
+const AppContext = createContext<AppState | null>(null);
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const api = useMemo(getClient, []);
+  const [data, setData] = useState<AppBootstrapData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const inFlight = useRef(new Set<string>());
+  const cancelledInstalls = useRef(new Set<string>());
+  const [installErrors, setInstallErrors] = useState<Record<string, string>>({});
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const noticeId = useRef(0);
+
+  const dismiss = useCallback((id: number) => setNotices((items) => items.filter((item) => item.id !== id)), []);
+  const notify = useCallback((message: string, tone: Notice['tone'] = 'success') => {
+    const item = { id: ++noticeId.current, message, tone };
+    setNotices((items) => [...items.slice(-2), item]);
+  }, []);
+  const setInstallError = useCallback((gameId: string, error: string | null) => {
+    setInstallErrors((previous) => {
+      const next = { ...previous };
+      if (error) next[gameId] = error;
+      else delete next[gameId];
+      return next;
+    });
+  }, []);
+  const apply = useCallback((change: SnapshotUpdate) => setData((previous) => previous ? change(previous) : previous), []);
+
+  useEffect(() => {
+    let live = true;
+    let ready = false;
+    const earlyEvents: SnapshotUpdate[] = [];
+    const downloadTasks = new Map<string, string>();
+    let knownRunning: RunningGameSession[] | undefined;
+    const applyEvent = (change: SnapshotUpdate) => {
+      if (ready) apply(change);
+      else earlyEvents.push(change);
+    };
+    const unsubscribers = [
+      api.events.onConfigUpdated((config) => applyEvent((snapshot) => ({ ...snapshot, config }))),
+      api.events.onSyncStatusChanged((syncStatus) => applyEvent((snapshot) => ({ ...snapshot, syncStatus }))),
+      api.events.onRunningGamesChanged((runningGames) => {
+        const stopped = knownRunning?.filter((session) => !runningGames.some((current) => current.gameId === session.gameId)) ?? [];
+        knownRunning = runningGames;
+        applyEvent((snapshot) => ({ ...snapshot, runningGames }));
+        if (!stopped.length) return;
+        void api.library.listInstalled().then((installed) => {
+          if (!live) return;
+          const updates = new Map(installed.map((game) => [game.gameId, game]));
+          applyEvent((snapshot) => {
+            const installedGames = { ...snapshot.installedGames };
+            for (const { gameId } of stopped) {
+              const record = installedGames[gameId];
+              const updated = updates.get(gameId);
+              if (record && updated && record.installedAt === updated.installedAt
+                && (updated.lastPlayedAt ?? '') >= (record.lastPlayedAt ?? '')) {
+                installedGames[gameId] = updated;
+              }
+            }
+            return { ...snapshot, installedGames };
+          });
+        }).catch((error: unknown) => { if (live) notify(messageFromError(error), 'error'); });
+      }),
+      api.events.onDownloadProgress((progress) => {
+        downloadTasks.set(progress.gameId, progress.taskId);
+        applyEvent((snapshot) => {
+          const activeDownloads = snapshot.activeDownloads.filter((item) => item.gameId !== progress.gameId);
+          if (isActiveDownload(progress)) activeDownloads.push(progress);
+          return { ...snapshot, activeDownloads };
+        });
+        if (progress.phase === 'failed') setInstallError(progress.gameId, progress.error ?? progress.message ?? 'Installation failed.');
+        if (progress.phase === 'completed' && !inFlight.current.has('install:' + progress.gameId)) {
+          void api.library.listInstalled().then((installed) => {
+            if (!live || downloadTasks.get(progress.gameId) !== progress.taskId) return;
+            const game = installed.find((item) => item.gameId === progress.gameId);
+            if (game && !inFlight.current.has('uninstall:' + game.gameId)) {
+              applyEvent((snapshot) => ({ ...snapshot, installedGames: { ...snapshot.installedGames, [game.gameId]: game } }));
+            }
+          }).catch((error: unknown) => { if (live) notify(messageFromError(error), 'error'); });
+        }
+      }),
+    ];
+    api.app.getBootstrap().then((snapshot) => {
+      if (!live) return;
+      ready = true;
+      const next = earlyEvents.reduce((current, change) => change(current), snapshot);
+      knownRunning = next.runningGames;
+      setData(next);
+    }).catch((error: unknown) => {
+      if (live) setBootError(messageFromError(error));
+    }).finally(() => {
+      if (live) setLoading(false);
+    });
+    return () => {
+      live = false;
+      unsubscribers.forEach((unsubscribe) => unsubscribe());
+    };
+  }, [api, apply, attempt, notify, setInstallError]);
+
+  const retryBootstrap = () => {
+    setLoading(true);
+    setBootError(null);
+    setAttempt((previous) => previous + 1);
+  };
+  const execute = useCallback<Execute>(async (key, work, options) => {
+    if (inFlight.current.has(key)) return undefined;
+    inFlight.current.add(key);
+    setPending(new Set(inFlight.current));
+    try {
+      const result = await work();
+      if (options?.success) notify(options.success);
+      return result;
+    } catch (error) {
+      const message = messageFromError(error);
+      if (options?.reportError?.(message) ?? true) notify(message, 'error');
+      return undefined;
+    } finally {
+      inFlight.current.delete(key);
+      setPending(new Set(inFlight.current));
+    }
+  }, [notify]);
+  const actions = useMemo(
+    () => createActions(api, apply, execute, notify, cancelledInstalls.current, setInstallError),
+    [api, apply, execute, notify, setInstallError],
+  );
+
+  return (
+    <AppContext.Provider value={{ data, loading, bootError, retryBootstrap, preview: isPreview(), pending, actions, installErrors, notices, notify, dismiss }}>
+      {children}
+    </AppContext.Provider>
+  );
+}
+
+export function useApp() {
+  const app = useContext(AppContext);
+  if (!app) throw new Error('Friday Builds context is unavailable.');
+  return app;
+}
+
+export function useSnapshot() {
+  const app = useApp();
+  if (!app.data) throw new Error('Friday Builds has not loaded yet.');
+  return { ...app, data: app.data };
+}
