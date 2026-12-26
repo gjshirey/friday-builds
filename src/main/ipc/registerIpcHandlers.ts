@@ -1,0 +1,214 @@
+import { stat } from 'node:fs/promises';
+import path from 'node:path';
+import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron';
+import { z } from 'zod';
+import type { IBuildDistributionService } from '@shared/contracts/services';
+import { IPC_CHANNELS as channels } from '@shared/ipc/channels';
+import {
+  addDevlogInputSchema, appSettingsSchema, createJamInputSchema, gameProjectSchema, jamSchema,
+  registerGameInputSchema,
+} from '@shared/schemas';
+import type { AuthSession, PathActionResult } from '@shared/types/domain';
+import { isSafeGameId } from '../services/distribution/installPaths';
+import type { CoreServices } from '../services';
+
+const text = z.string().min(1).max(4096).refine((value) => !value.includes('\0'));
+const gameId = text.refine(isSafeGameId, 'Invalid game ID');
+const localPath = text.refine((value) => path.isAbsolute(value) && !/^\\\\[?.]\\/.test(value), 'Expected an absolute filesystem path');
+const settingsPatch = appSettingsSchema.extend({
+  installRootDir: localPath,
+  localProjectFolders: z.record(gameId, localPath),
+}).partial().strict();
+const updateJam = jamSchema.pick({
+  title: true, theme: true, description: true, rules: true, deadlineAt: true,
+  starterRepoUrl: true, recommendedEngines: true, developers: true, bannerArtwork: true,
+}).partial().extend({ jamId: text }).strict();
+const updateGame = gameProjectSchema.pick({
+  title: true, tagline: true, description: true, engine: true, status: true,
+  coverArtwork: true, screenshots: true, tags: true,
+}).partial().extend({ gameId }).strict();
+
+interface IpcOptions extends CoreServices {
+  distribution: IBuildDistributionService;
+  getWindow: () => BrowserWindow | null;
+  isRendererUrl: (url: string) => boolean;
+}
+
+type InvokeChannel = (typeof channels)[Exclude<keyof typeof channels, `EVENT_${string}`>];
+type Handler = (window: BrowserWindow, ...args: unknown[]) => unknown;
+
+function publicSession(session: AuthSession): AuthSession {
+  const { authenticated, mode, user, scopes, storageBackend } = session;
+  return {
+    authenticated, mode, scopes, storageBackend,
+    user: user && { login: user.login, name: user.name, avatarUrl: user.avatarUrl, profileUrl: user.profileUrl },
+  };
+}
+
+async function authOperation<T>(operation: () => Promise<T>, failure: string): Promise<T> {
+  try {
+    return await operation();
+  } catch {
+    throw new Error(failure);
+  }
+}
+
+async function openDirectory(directory: string): Promise<PathActionResult> {
+  try {
+    if (!(await stat(directory)).isDirectory()) return { ok: false, error: 'Path is not a folder' };
+    const error = await shell.openPath(directory);
+    return error ? { ok: false, error } : { ok: true };
+  } catch {
+    return { ok: false, error: 'Could not open the folder' };
+  }
+}
+
+export function registerIpcHandlers({
+  settingsStore, installedGamesStore, authService, jamService, distribution, getWindow, isRendererUrl,
+}: IpcOptions): () => void {
+  const handlers: Record<InvokeChannel, Handler> = {
+    [channels.APP_GET_BOOTSTRAP]: async () => {
+      const [auth, settings, config, installedGames] = await Promise.all([
+        authOperation(() => authService.getSession(), 'Could not read the GitHub session'),
+        settingsStore.get(), jamService.getConfig(), installedGamesStore.getMap(),
+      ]);
+      return {
+        auth: publicSession(auth), settings, config, installedGames, syncStatus: jamService.getSyncStatus(),
+        activeDownloads: distribution.getActiveDownloads(), runningGames: distribution.getRunningGames(),
+        appVersion: app.getVersion(), platform: process.platform,
+      };
+    },
+    [channels.APP_WINDOW_MINIMIZE]: (window) => window.minimize(),
+    [channels.APP_WINDOW_MAXIMIZE]: (window) => {
+      if (window.isMaximized()) window.unmaximize();
+      else window.maximize();
+    },
+    [channels.APP_WINDOW_CLOSE]: (window) => window.close(),
+    [channels.APP_OPEN_EXTERNAL]: async (_window, value) => {
+      const url = new URL(text.parse(value));
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
+        throw new Error('Only HTTP and HTTPS links can be opened');
+      }
+      await shell.openExternal(url.href);
+    },
+    [channels.APP_OPEN_PATH]: (_window, value) => openDirectory(localPath.parse(value)),
+    [channels.APP_SELECT_FOLDER]: async (window, value) => {
+      const title = text.optional().parse(value);
+      const result = await dialog.showOpenDialog(window, { title, properties: ['openDirectory'] });
+      return result.canceled ? null : result.filePaths[0] ?? null;
+    },
+
+    [channels.AUTH_GET_SESSION]: async () => publicSession(await authOperation(
+      () => authService.getSession(), 'Could not read the GitHub session',
+    )),
+    [channels.AUTH_SIGN_IN_PAT]: async (_window, input) => {
+      const token = text.parse(input);
+      return publicSession(await authOperation(() => authService.signInWithPat(token), 'GitHub rejected the sign-in attempt'));
+    },
+    [channels.AUTH_START_DEVICE_FLOW]: async (_window, input) => {
+      const clientId = text.parse(input);
+      const { deviceCode, userCode, verificationUri, expiresIn, interval } = await authOperation(
+        () => authService.startDeviceFlow(clientId), 'Could not start GitHub device sign-in',
+      );
+      return { deviceCode, userCode, verificationUri, expiresIn, interval };
+    },
+    [channels.AUTH_POLL_DEVICE_FLOW]: async (_window, client, code) => {
+      const clientId = text.parse(client);
+      const deviceCode = text.parse(code);
+      const result = await authOperation(
+        () => authService.pollDeviceFlow(clientId, deviceCode), 'Could not check GitHub device sign-in',
+      );
+      return {
+        status: result.status,
+        session: result.session && publicSession(result.session),
+        error: result.error && 'GitHub device sign-in failed',
+      };
+    },
+    [channels.AUTH_ENABLE_DEMO_MODE]: async () => publicSession(await authOperation(
+      () => authService.enableDemoMode(), 'Could not enable demo mode',
+    )),
+    [channels.AUTH_SIGN_OUT]: async () => publicSession(await authOperation(
+      () => authService.signOut(), 'Could not sign out',
+    )),
+
+    [channels.JAM_SYNC_ALL]: (_window, force) => jamService.syncAll(z.boolean().optional().parse(force)),
+    [channels.JAM_GET_CONFIG]: () => jamService.getConfig(),
+    [channels.JAM_CREATE]: (_window, input) => jamService.createJam(createJamInputSchema.parse(input)),
+    [channels.JAM_UPDATE]: (_window, input) => jamService.updateJam(updateJam.parse(input)),
+    [channels.JAM_ARCHIVE]: (_window, id) => jamService.archiveJam(text.parse(id)),
+    [channels.JAM_REGISTER_GAME]: (_window, input) => jamService.registerGame(registerGameInputSchema.parse(input)),
+    [channels.JAM_UPDATE_GAME]: (_window, input) => jamService.updateGame(updateGame.parse(input)),
+    [channels.JAM_ADD_DEVLOG]: (_window, input) => jamService.addDevlog(addDevlogInputSchema.extend({ gameId }).parse(input)),
+    [channels.JAM_REFRESH_GAME_ACTIVITY]: (_window, id) => jamService.refreshGameActivity(gameId.parse(id)),
+    [channels.JAM_DISCOVER_REPO]: (_window, owner, repo) => jamService.discoverRepo(text.parse(owner), text.parse(repo)),
+    [channels.JAM_PUBLISH_SAMPLE_UPDATE]: (_window, id) => jamService.publishSampleUpdate(gameId.parse(id)),
+
+    [channels.LIBRARY_LIST_INSTALLED]: () => installedGamesStore.list(),
+    [channels.LIBRARY_INSTALL_GAME]: async (_window, input) => {
+      const { gameId: id, releaseTag } = z.object({ gameId, releaseTag: text.optional() }).strict().parse(input);
+      const game = (await jamService.getConfig()).games.find((candidate) => candidate.id === id);
+      if (!game) throw new Error('Game is not in the current jam configuration');
+      const release = releaseTag === undefined || game.latestRelease?.tagName === releaseTag
+        ? game.latestRelease : game.releases?.find((candidate) => candidate.tagName === releaseTag);
+      const asset = release?.buildAsset;
+      if (!release || !asset) throw new Error('No Windows build is available for this release');
+      const headers = await authOperation(
+        () => jamService.getDownloadAuthHeaders(asset.downloadUrl), 'Could not authorize the build download',
+      );
+      return distribution.installGame(game, release, headers);
+    },
+    [channels.LIBRARY_CANCEL_DOWNLOAD]: (_window, id) => distribution.cancelDownload(gameId.parse(id)),
+    [channels.LIBRARY_LAUNCH_GAME]: async (window, id) => {
+      const { launchMinimizesLauncher } = await settingsStore.get();
+      const session = await distribution.launchGame(gameId.parse(id));
+      if (launchMinimizesLauncher && !window.isDestroyed()) window.minimize();
+      return session;
+    },
+    [channels.LIBRARY_STOP_GAME]: (_window, id) => distribution.stopGame(gameId.parse(id)),
+    [channels.LIBRARY_UNINSTALL_GAME]: (_window, id) => distribution.uninstallGame(gameId.parse(id)),
+    [channels.LIBRARY_OPEN_INSTALL_FOLDER]: async (_window, id) => {
+      const game = await installedGamesStore.get(gameId.parse(id));
+      return game ? openDirectory(game.installPath) : { ok: false, error: 'Game is not installed' };
+    },
+
+    [channels.SETTINGS_GET]: () => settingsStore.get(),
+    [channels.SETTINGS_UPDATE]: (_window, patch) => settingsStore.update(settingsPatch.parse(patch)),
+    [channels.SETTINGS_SET_LOCAL_PROJECT_FOLDER]: (_window, id, folder) => (
+      settingsStore.setLocalProjectFolder(gameId.parse(id), localPath.nullable().parse(folder))
+    ),
+  };
+
+  for (const [channel, handler] of Object.entries(handlers)) {
+    ipcMain.handle(channel, (event, ...args: unknown[]) => {
+      const window = getWindow();
+      const frame = event.senderFrame;
+      if (!window || window.isDestroyed() || event.sender !== window.webContents
+        || !frame || frame !== window.webContents.mainFrame || !isRendererUrl(frame.url)) {
+        throw new Error('Untrusted IPC sender');
+      }
+      return handler(window, ...args);
+    });
+  }
+
+  const broadcast = (channel: string, payload: unknown) => {
+    const window = getWindow();
+    if (!window || window.isDestroyed()) return;
+    const contents = window.webContents;
+    if (contents.isDestroyed() || !isRendererUrl(contents.getURL())) return;
+    try {
+      contents.send(channel, payload);
+    } catch (error) {
+      console.error('Could not send launcher event', error);
+    }
+  };
+  const unsubscribe = [
+    distribution.onDownloadProgress((progress) => broadcast(channels.EVENT_DOWNLOAD_PROGRESS, progress)),
+    distribution.onRunningGamesChanged((sessions) => broadcast(channels.EVENT_RUNNING_GAMES_CHANGED, sessions)),
+    jamService.onSyncStatusChanged((status) => broadcast(channels.EVENT_SYNC_STATUS_CHANGED, status)),
+    jamService.onConfigUpdated((config) => broadcast(channels.EVENT_CONFIG_UPDATED, config)),
+  ];
+  return () => {
+    for (const channel of Object.keys(handlers)) ipcMain.removeHandler(channel);
+    unsubscribe.forEach((dispose) => dispose());
+  };
+}

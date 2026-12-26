@@ -1,0 +1,88 @@
+name: Publish a Friday Builds Windows release
+
+# Copy to .github/workflows/publish-windows-build.yml in the game repository.
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: Name of the uploaded artifact containing the Windows build
+        required: true
+        type: string
+      game-id:
+        required: true
+        type: string
+      game-name:
+        required: true
+        type: string
+      executable:
+        description: Path to the Windows executable relative to the artifact root
+        required: true
+        type: string
+      engine:
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          path: windows-build
+      - name: Create archive and release manifest
+        id: package
+        shell: pwsh
+        env:
+          GAME_ID: ${{ inputs.game-id }}
+          GAME_NAME: ${{ inputs.game-name }}
+          GAME_EXECUTABLE: ${{ inputs.executable }}
+          GAME_ENGINE: ${{ inputs.engine }}
+        run: |
+          if ($env:GITHUB_REF_TYPE -ne 'tag' -or $env:GITHUB_REF_NAME -cnotmatch '^v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$') {
+            throw 'Publish from a tag such as v1.0.0'
+          }
+          if ($env:GAME_ID -cnotmatch '^[a-z0-9][a-z0-9_-]*$') {
+            throw 'Use the game ID registered in Friday Builds'
+          }
+          $root = (Resolve-Path -LiteralPath 'windows-build').Path
+          $relative = $env:GAME_EXECUTABLE.Replace('\', '/')
+          if ($relative -notmatch '\.exe$' -or ($relative.Split('/') | Where-Object { $_ -notmatch '^[^<>:"/\\|?*\x00-\x1f]+$' -or $_ -match '[. ]$' })) {
+            throw 'Specify an .exe path relative to the build root'
+          }
+          $executable = [IO.Path]::GetFullPath([IO.Path]::Combine($root, $relative))
+          if (!$executable.StartsWith($root + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
+              !(Test-Path -LiteralPath $executable -PathType Leaf)) {
+            throw 'The Windows executable is missing from the build'
+          }
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $manifest = [ordered]@{
+            schemaVersion = 1
+            gameId = $env:GAME_ID
+            name = $env:GAME_NAME
+            version = $version
+            executable = $relative
+            platform = 'win32'
+            engine = $env:GAME_ENGINE
+          }
+          $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root 'friday-builds.manifest.json') -Encoding utf8NoBOM
+          $archiveName = "$($env:GAME_ID)-win64-v$version.zip"
+          $archive = Join-Path $env:GITHUB_WORKSPACE $archiveName
+          [IO.Compression.ZipFile]::CreateFromDirectory($root, $archive)
+          $manifest.sha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          $manifest | ConvertTo-Json | Set-Content -LiteralPath 'friday-builds.manifest.json' -Encoding utf8NoBOM
+          "archive=$archiveName" >> $env:GITHUB_OUTPUT
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WINDOWS_ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          $flags = @()
+          if ($env:GITHUB_REF_NAME.Contains('-')) { $flags += '--prerelease' }
+          gh release create $env:GITHUB_REF_NAME $env:WINDOWS_ARCHIVE 'friday-builds.manifest.json' @flags `
+            --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub release publication failed' }

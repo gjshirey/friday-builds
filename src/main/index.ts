@@ -1,2 +1,103 @@
-// Stub entrypoint — implemented by Agent 3 (Desktop and Build Distribution).
-export {};
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { app, BrowserWindow, dialog } from 'electron';
+import { ElectronSecretStore } from './ipc/electronSecretStore';
+import { registerIpcHandlers } from './ipc/registerIpcHandlers';
+import { createCoreServices } from './services';
+import { BuildDistributionService } from './services/distribution/buildDistributionService';
+
+let window: BrowserWindow | null = null;
+
+async function start() {
+  const root = app.getAppPath();
+  const userDataDir = app.getPath('userData');
+  const fixturesDir = app.isPackaged
+    ? path.join(process.resourcesPath, 'fixtures')
+    : path.join(root, 'fixtures', 'sample-game', 'dist');
+  const devUrl = app.isPackaged ? undefined : process.env.FRIDAY_BUILDS_DEV_URL;
+  const productionPage = path.join(root, 'dist', 'index.html');
+  const allowed = new URL(devUrl ?? pathToFileURL(productionPage).href);
+  if (devUrl && (!['http:', 'https:'].includes(allowed.protocol)
+    || !['localhost', '127.0.0.1', '[::1]'].includes(allowed.hostname)
+    || allowed.username || allowed.password)) {
+    throw new Error('The development renderer must use a local HTTP or HTTPS URL');
+  }
+  const isRendererUrl = (input: string) => {
+    try {
+      const candidate = new URL(input);
+      candidate.hash = allowed.hash;
+      return candidate.href === allowed.href;
+    } catch {
+      return false;
+    }
+  };
+
+  const core = createCoreServices({
+    userDataDir,
+    defaultInstallRootDir: path.join(userDataDir, 'games'),
+    fixturesDir,
+    secretStore: new ElectronSecretStore(userDataDir),
+  });
+  const distribution = new BuildDistributionService({ ...core, fixturesDir });
+  const unregister = registerIpcHandlers({ ...core, distribution, getWindow: () => window, isRendererUrl });
+  app.once('will-quit', unregister);
+
+  async function createWindow() {
+    const launcher = new BrowserWindow({
+      width: 1440,
+      height: 900,
+      minWidth: 840,
+      minHeight: 600,
+      frame: false,
+      backgroundColor: '#0b0d11',
+      webPreferences: {
+        preload: path.join(__dirname, '..', 'preload', 'index.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    window = launcher;
+    launcher.on('closed', () => { if (window === launcher) window = null; });
+    const contents = launcher.webContents;
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+    contents.on('will-frame-navigate', (event) => {
+      if (!event.isMainFrame || !isRendererUrl(event.url)) event.preventDefault();
+    });
+    contents.on('will-redirect', (event) => {
+      if (!event.isMainFrame || !isRendererUrl(event.url)) event.preventDefault();
+    });
+    contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    contents.session.setPermissionCheckHandler(() => false);
+    if (devUrl) await launcher.loadURL(allowed.href);
+    else await launcher.loadFile(productionPage);
+  }
+
+  await createWindow();
+  void core.settingsStore.get().then(async (settings) => {
+    if (settings.autoCheckReleasesOnLaunch) await core.jamService.syncAll();
+  }).catch((error: unknown) => console.error('Could not sync releases at startup', error));
+  app.on('activate', () => {
+    if (!window) void createWindow().catch(reportStartupFailure);
+  });
+}
+
+function reportStartupFailure(error: unknown) {
+  console.error('Friday Builds could not start', error);
+  dialog.showErrorBox('Friday Builds', 'The launcher could not start. Check the application logs for details.');
+  app.quit();
+}
+
+if (app.requestSingleInstanceLock()) {
+  app.on('second-instance', () => {
+    if (window?.isMinimized()) window.restore();
+    window?.focus();
+  });
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+  void app.whenReady().then(start).catch(reportStartupFailure);
+} else {
+  app.quit();
+}

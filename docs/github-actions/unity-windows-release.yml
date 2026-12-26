@@ -1,0 +1,48 @@
+name: Unity Windows release
+
+# Copy this and publish-windows-build.yml into .github/workflows.
+# Configure the GameCI activation secrets and commit the Unity project at the repository root.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - name: Build Windows player
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: auto
+          targetPlatform: StandaloneWindows64
+          buildName: MyUnityGame
+          buildsPath: build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-build
+          path: build/StandaloneWindows64/
+          if-no-files-found: error
+          include-hidden-files: true
+
+  publish:
+    needs: build
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-windows-build.yml
+    with:
+      artifact: windows-build
+      game-id: my-unity-game
+      game-name: My Unity Game
+      executable: MyUnityGame.exe
+      engine: Unity
