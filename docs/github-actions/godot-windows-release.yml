@@ -1,0 +1,59 @@
+name: Godot Windows release
+
+# Copy this and publish-windows-build.yml into .github/workflows.
+# Commit project.godot and a Windows Desktop x86_64 preset in export_presets.cfg.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: '4.4.1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - name: Install Godot and matching export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          release="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          editor="Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+          curl --fail --silent --show-error --location "$release/$editor.zip" -o "$RUNNER_TEMP/godot.zip"
+          curl --fail --silent --show-error --location "$release/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          unzip -q "$RUNNER_TEMP/templates.tpz" -d "$RUNNER_TEMP"
+          templates="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates"
+          mkdir -p "$templates"
+          mv "$RUNNER_TEMP/templates" "$templates/${GODOT_VERSION}.stable"
+          chmod +x "$RUNNER_TEMP/$editor"
+          echo "GODOT_BIN=$RUNNER_TEMP/$editor" >> "$GITHUB_ENV"
+      - name: Export Windows build
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/windows-build"
+          "$GODOT_BIN" --headless --path "$GITHUB_WORKSPACE" --export-release 'Windows Desktop' "$RUNNER_TEMP/windows-build/MyGodotGame.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-build
+          path: ${{ runner.temp }}/windows-build/
+          if-no-files-found: error
+          include-hidden-files: true
+
+  publish:
+    needs: build
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-windows-build.yml
+    with:
+      artifact: windows-build
+      game-id: my-godot-game
+      game-name: My Godot Game
+      executable: MyGodotGame.exe
+      engine: Godot 4

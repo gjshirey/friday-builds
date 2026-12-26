@@ -1,2 +1,63 @@
-// Stub preload — implemented by Agent 3 (Desktop and Build Distribution).
-export {};
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { IPC_CHANNELS as channels, type FridayBuildsApi } from '@shared/ipc/channels';
+
+function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
+  const listener = (_event: IpcRendererEvent, payload: T) => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
+const api: FridayBuildsApi = {
+  app: {
+    getBootstrap: () => ipcRenderer.invoke(channels.APP_GET_BOOTSTRAP),
+    windowMinimize: () => ipcRenderer.invoke(channels.APP_WINDOW_MINIMIZE),
+    windowMaximize: () => ipcRenderer.invoke(channels.APP_WINDOW_MAXIMIZE),
+    windowClose: () => ipcRenderer.invoke(channels.APP_WINDOW_CLOSE),
+    openExternal: (url) => ipcRenderer.invoke(channels.APP_OPEN_EXTERNAL, url),
+    openPath: (localPath) => ipcRenderer.invoke(channels.APP_OPEN_PATH, localPath),
+    selectFolder: (title) => ipcRenderer.invoke(channels.APP_SELECT_FOLDER, title),
+  },
+  auth: {
+    getSession: () => ipcRenderer.invoke(channels.AUTH_GET_SESSION),
+    signInWithPat: (token) => ipcRenderer.invoke(channels.AUTH_SIGN_IN_PAT, token),
+    startDeviceFlow: (clientId) => ipcRenderer.invoke(channels.AUTH_START_DEVICE_FLOW, clientId),
+    pollDeviceFlow: (clientId, deviceCode) => ipcRenderer.invoke(channels.AUTH_POLL_DEVICE_FLOW, clientId, deviceCode),
+    enableDemoMode: () => ipcRenderer.invoke(channels.AUTH_ENABLE_DEMO_MODE),
+    signOut: () => ipcRenderer.invoke(channels.AUTH_SIGN_OUT),
+  },
+  jam: {
+    syncAll: (force) => ipcRenderer.invoke(channels.JAM_SYNC_ALL, force),
+    getConfig: () => ipcRenderer.invoke(channels.JAM_GET_CONFIG),
+    createJam: (input) => ipcRenderer.invoke(channels.JAM_CREATE, input),
+    updateJam: (input) => ipcRenderer.invoke(channels.JAM_UPDATE, input),
+    archiveJam: (jamId) => ipcRenderer.invoke(channels.JAM_ARCHIVE, jamId),
+    registerGame: (input) => ipcRenderer.invoke(channels.JAM_REGISTER_GAME, input),
+    updateGame: (input) => ipcRenderer.invoke(channels.JAM_UPDATE_GAME, input),
+    addDevlog: (input) => ipcRenderer.invoke(channels.JAM_ADD_DEVLOG, input),
+    refreshGameActivity: (gameId) => ipcRenderer.invoke(channels.JAM_REFRESH_GAME_ACTIVITY, gameId),
+    discoverRepo: (owner, repo) => ipcRenderer.invoke(channels.JAM_DISCOVER_REPO, owner, repo),
+    publishSampleUpdate: (gameId) => ipcRenderer.invoke(channels.JAM_PUBLISH_SAMPLE_UPDATE, gameId),
+  },
+  library: {
+    listInstalled: () => ipcRenderer.invoke(channels.LIBRARY_LIST_INSTALLED),
+    installGame: (input) => ipcRenderer.invoke(channels.LIBRARY_INSTALL_GAME, input),
+    cancelDownload: (gameId) => ipcRenderer.invoke(channels.LIBRARY_CANCEL_DOWNLOAD, gameId),
+    launchGame: (gameId) => ipcRenderer.invoke(channels.LIBRARY_LAUNCH_GAME, gameId),
+    stopGame: (gameId) => ipcRenderer.invoke(channels.LIBRARY_STOP_GAME, gameId),
+    uninstallGame: (gameId) => ipcRenderer.invoke(channels.LIBRARY_UNINSTALL_GAME, gameId),
+    openInstallFolder: (gameId) => ipcRenderer.invoke(channels.LIBRARY_OPEN_INSTALL_FOLDER, gameId),
+  },
+  settings: {
+    get: () => ipcRenderer.invoke(channels.SETTINGS_GET),
+    update: (patch) => ipcRenderer.invoke(channels.SETTINGS_UPDATE, patch),
+    setLocalProjectFolder: (gameId, folder) => ipcRenderer.invoke(channels.SETTINGS_SET_LOCAL_PROJECT_FOLDER, gameId, folder),
+  },
+  events: {
+    onDownloadProgress: (callback) => subscribe(channels.EVENT_DOWNLOAD_PROGRESS, callback),
+    onRunningGamesChanged: (callback) => subscribe(channels.EVENT_RUNNING_GAMES_CHANGED, callback),
+    onSyncStatusChanged: (callback) => subscribe(channels.EVENT_SYNC_STATUS_CHANGED, callback),
+    onConfigUpdated: (callback) => subscribe(channels.EVENT_CONFIG_UPDATED, callback),
+  },
+};
+
+contextBridge.exposeInMainWorld('fridayBuilds', api);
