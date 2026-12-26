@@ -1,16 +1,23 @@
 import { randomUUID } from 'node:crypto';
-import { addDevlogInputSchema, createJamInputSchema, gameProjectSchema, jamSchema } from '@shared/schemas';
+import {
+  addDevlogInputSchema, castGameVoteInputSchema, createJamInputSchema, gameProjectSchema, jamSchema, suggestThemeInputSchema,
+} from '@shared/schemas';
 import type {
   AddDevlogInput,
+  AuthUser,
+  CastGameVoteInput,
   CreateJamInput,
+  DeployGameBuildInput,
   Developer,
   GameProject,
   JamConfigDocument,
   RegisterGameInput,
+  SuggestThemeInput,
   UpdateGameInput,
   UpdateJamInput,
 } from '@shared/types/domain';
 import { slugify } from '@shared/utils/semver';
+import { LOCAL_BUILD_PROTOCOL } from '@shared/constants/fixtures';
 
 const jamChangesSchema = jamSchema.pick({
   title: true,
@@ -39,6 +46,44 @@ function getJam(config: JamConfigDocument, id: string) {
   const jam = config.jams.find((entry) => entry.id === id);
   if (!jam) throw new Error('Jam not found.');
   return jam;
+}
+
+export function voterIdentity(user: AuthUser | null) {
+  return user
+    ? { voterId: `gh-${user.login.toLowerCase()}`, voterName: user.name || user.login }
+    : { voterId: 'local-player', voterName: 'Local Player' };
+}
+
+type Voter = ReturnType<typeof voterIdentity>;
+
+export function castGameVote(config: JamConfigDocument, rawInput: CastGameVoteInput, voter: Voter, now: string) {
+  const input = castGameVoteInputSchema.parse(rawInput);
+  const jam = getJam(config, input.jamId);
+  const game = getGame(config, input.gameId);
+  if (game.jamId !== jam.id) throw new Error('The game does not belong to this jam.');
+  config.votes = config.votes.filter((vote) =>
+    vote.jamId !== jam.id || vote.gameId !== game.id || vote.voterId !== voter.voterId,
+  );
+  config.votes.push({ ...input, ...voter, updatedAt: now });
+}
+
+export function suggestTheme(config: JamConfigDocument, rawInput: SuggestThemeInput, voter: Voter, now: string) {
+  const input = suggestThemeInputSchema.parse(rawInput);
+  config.themeNominations.push({
+    ...input, id: randomUUID(), proposedBy: voter.voterName, voterIds: [voter.voterId], createdAt: now,
+  });
+}
+
+export function toggleThemeVote(config: JamConfigDocument, nominationId: string, voter: Voter) {
+  const nomination = config.themeNominations.find(({ id }) => id === nominationId);
+  if (!nomination) throw new Error('Theme nomination not found.');
+  nomination.voterIds = nomination.voterIds.includes(voter.voterId)
+    ? nomination.voterIds.filter((id) => id !== voter.voterId)
+    : [...nomination.voterIds, voter.voterId];
+}
+
+export function removeThemeNomination(config: JamConfigDocument, nominationId: string) {
+  config.themeNominations = config.themeNominations.filter(({ id }) => id !== nominationId);
 }
 
 export function getGame(config: JamConfigDocument, id: string): GameProject {
@@ -101,6 +146,7 @@ export function registerGame(
   repoUrl: string,
   defaultBranch: string,
   now: string,
+  sharedRepository = false,
 ): GameProject {
   const jam = getJam(config, input.jamId);
   if (jam.status === 'archived') throw new Error('Choose an active or upcoming jam to register this game.');
@@ -109,11 +155,11 @@ export function registerGame(
   if (!developer) throw new Error('Choose a registered developer for this game.');
 
   const repoName = `${input.repoOwner}/${input.repoName}`.toLowerCase();
-  if (config.games.some((game) => game.jamId === jam.id && `${game.repoOwner}/${game.repoName}`.toLowerCase() === repoName)) {
+  if (!sharedRepository && config.games.some((game) => game.jamId === jam.id && `${game.repoOwner}/${game.repoName}`.toLowerCase() === repoName)) {
     throw new Error('This repository already has a game in the jam.');
   }
   const slug = slugify(input.title);
-  const existing = new Set(config.games.map((game) => game.id));
+  const existing = new Set(config.games.map((game) => game.id.toLowerCase()));
   const baseId = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(slug) ? `game-${slug}` : slug;
   let id = baseId;
   for (let suffix = 2; existing.has(id); suffix += 1) id = `${baseId}-${suffix}`;
@@ -136,6 +182,60 @@ export function registerGame(
   if (!jam.developers.some((entry) => entry.id === developer.id)) jam.developers.push(developer);
   jam.updatedAt = now;
   return game;
+}
+
+interface BuildRepository {
+  owner: string;
+  name: string;
+  url: string;
+  branch: string;
+  shared: boolean;
+}
+
+export function prepareBuildGame(
+  config: JamConfigDocument, input: DeployGameBuildInput, user: AuthUser | null, now: string, repository?: BuildRepository,
+): GameProject {
+  const jam = getJam(config, input.jamId);
+  const game = input.existingGameId ? getGame(config, input.existingGameId) : undefined;
+  if (game && game.jamId !== jam.id) throw new Error('The game does not belong to this jam.');
+  if (!game && jam.status === 'archived') throw new Error('Choose an active or upcoming jam to register this game.');
+
+  const developers = [...jam.developers, ...config.developers];
+  const { voterId, voterName } = voterIdentity(user);
+  const login = user?.login.toLowerCase() ?? 'local-player';
+  const developer = input.developerId
+    ? developers.find(({ id }) => id === input.developerId)
+    : developers.find(({ id, githubUsername }) => id === voterId || (user && githubUsername.toLowerCase() === login))
+      ?? { id: voterId, githubUsername: login, displayName: voterName, accentColor: '#67e8f9', avatarUrl: user?.avatarUrl };
+  if (!developer) throw new Error('Choose a registered developer for this game.');
+  mergeDevelopers(config, [developer]);
+  if (!jam.developers.some(({ id }) => id === developer.id)) jam.developers.push(developer);
+  jam.updatedAt = now;
+
+  if (repository && !repository.shared && config.games.some((entry) => entry.id !== game?.id
+    && entry.repoOwner.toLowerCase() === repository.owner.toLowerCase() && entry.repoName.toLowerCase() === repository.name.toLowerCase())) {
+    throw new Error('This repository is already assigned to another game.');
+  }
+  const engine = input.engine?.trim() || game?.engine || 'Unknown';
+  if (game) {
+    const repoFields = repository && {
+      repoOwner: repository.owner, repoName: repository.name, repoUrl: repository.url, defaultBranch: repository.branch,
+    };
+    if (repoFields && (game.repoOwner !== repoFields.repoOwner || game.repoName !== repoFields.repoName)) {
+      delete game.recentCommits;
+    }
+    Object.assign(game, repoFields, {
+      title: input.title, tagline: input.tagline ?? game.tagline, description: input.description ?? game.description,
+      engine, status: 'playable', developerId: input.developerId ? developer.id : game.developerId, updatedAt: now,
+    });
+    return game;
+  }
+
+  const slug = slugify(input.title);
+  return registerGame(config, {
+    jamId: jam.id, title: input.title, tagline: input.tagline ?? '', description: input.description ?? '', engine,
+    repoOwner: repository?.owner ?? 'local', repoName: repository?.name ?? slug, developerId: developer.id, status: 'playable',
+  }, repository?.url ?? `${LOCAL_BUILD_PROTOCOL}${slug}`, repository?.branch ?? 'main', now, repository?.shared ?? true);
 }
 
 export function updateGame(config: JamConfigDocument, input: UpdateGameInput, now: string): void {

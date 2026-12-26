@@ -1,28 +1,37 @@
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { FIXTURE_PROTOCOL, LOCAL_BUILD_PROTOCOL, SAMPLE_FIXTURE_FILES } from '@shared/constants/fixtures';
 import type { IJamBackendService, ISettingsStore } from '@shared/contracts/services';
-import { jamConfigDocumentSchema, registerGameInputSchema } from '@shared/schemas';
+import { deployGameBuildInputSchema, jamConfigDocumentSchema, registerGameInputSchema, releaseManifestSchema } from '@shared/schemas';
 import type {
   AddDevlogInput,
   AppSettings,
+  CastGameVoteInput,
   ConfigRepoRef,
   CreateJamInput,
+  DeployGameBuildInput,
   GameProject,
   JamConfigDocument,
   RegisterGameInput,
+  ReleaseInfo,
   RepoDiscoveryResult,
+  SuggestThemeInput,
   SyncStatus,
   UpdateGameInput,
   UpdateJamInput,
 } from '@shared/types/domain';
+import { compareVersions, normalizeVersion } from '@shared/utils/semver';
+import { inspectBuildSource, packageBuildSource } from '../distribution/buildPackager';
 import type { AuthService } from '../github/authService';
-import { GitHubApiError, latestBuild } from '../github/githubClient';
+import { GitHubApiError, latestBuild, VERSIONED_RELEASE_TAG } from '../github/githubClient';
 import type { GitHubClient } from '../github/githubClient';
 import { SerialQueue } from '../storage/atomicJsonStore';
 import type { MetadataCacheStore } from '../storage/metadataCacheStore';
 import * as mutation from './jamMutations';
-import { createSampleJamData, createSampleV11Release, refreshSampleAssets } from './sampleJamData';
 
 type CachedRemote = Awaited<ReturnType<MetadataCacheStore['getGitHub']>>;
-type RemoteContext = { source: 'github'; key: string; ref: ConfigRepoRef; token?: string; settings: AppSettings };
+type RemoteContext = { source: 'github'; key: string; ref: ConfigRepoRef; token: string; settings: AppSettings };
 type Context = RemoteContext | { source: 'demo'; settings: AppSettings };
 type Mutation = (config: JamConfigDocument, now: string, context: Context) => Promise<GameProject | undefined> | void;
 type SyncResult = Awaited<ReturnType<IJamBackendService['syncAll']>>;
@@ -36,11 +45,41 @@ function emptyConfig(): JamConfigDocument {
     developers: [],
     jams: [],
     games: [],
+    votes: [],
+    themeNominations: [],
   };
 }
 
 function repoUrl(owner: string, repo: string): string {
   return `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+}
+
+function localRelease(game: GameProject, build: Awaited<ReturnType<typeof packageBuildSource>>, now: string): ReleaseInfo {
+  const { version } = build.manifest;
+  const tagName = `v${version}`;
+  const id = `local-${game.id}-${tagName}`;
+  return {
+    id, tagName, version, name: `${game.title} ${tagName}`, body: build.manifest.notes ?? '', publishedAt: now,
+    htmlUrl: '', prerelease: false, manifest: build.manifest,
+    buildAsset: {
+      id: `${id}-zip`, name: build.zipFileName, size: build.zipSize, downloadUrl: LOCAL_BUILD_PROTOCOL + build.zipFileName,
+      contentType: 'application/zip', sha256: build.sha256,
+    },
+    manifestAsset: {
+      id: `${id}-manifest`, name: build.manifestFileName, size: Buffer.byteLength(build.manifestJson),
+      downloadUrl: LOCAL_BUILD_PROTOCOL + build.manifestFileName, contentType: 'application/json',
+    },
+  };
+}
+
+function gameReleases(releases: ReleaseInfo[], game: GameProject, configRepo: ConfigRepoRef | null) {
+  const shared = configRepo && game.repoOwner.toLowerCase() === configRepo.owner.toLowerCase()
+    && game.repoName.toLowerCase() === configRepo.repo.toLowerCase();
+  return releases.filter((release) => {
+    if (release.manifest) return release.manifest.gameId === game.id;
+    const gameId = VERSIONED_RELEASE_TAG.exec(release.tagName)?.[1];
+    return gameId ? gameId === game.id : !shared;
+  });
 }
 
 function localFolders(config: JamConfigDocument, folders: AppSettings['localProjectFolders'] = {}): JamConfigDocument {
@@ -73,8 +112,8 @@ function withCachedActivity(config: JamConfigDocument, activity?: JamConfigDocum
       return {
         ...game,
         recentCommits: previous.recentCommits ?? game.recentCommits,
-        latestRelease: previous.latestRelease === undefined ? game.latestRelease : previous.latestRelease,
-        releases: previous.releases ?? game.releases,
+        latestRelease: game.latestRelease === undefined ? previous.latestRelease : game.latestRelease,
+        releases: game.releases ?? previous.releases,
       };
     }),
   };
@@ -99,14 +138,15 @@ export class JamService implements IJamBackendService {
   private readonly syncListeners = new Set<(status: SyncStatus) => void>();
   private readonly configListeners = new Set<(config: JamConfigDocument) => void>();
   private syncStatus: SyncStatus = { state: 'idle', lastSyncedAt: null, source: 'demo' };
-  private checkedSampleAssets = false;
 
   constructor(
     private readonly settings: ISettingsStore,
-    private readonly auth: Pick<AuthService, 'getGitHubCredentials'>,
-    private readonly github: Pick<GitHubClient, 'getRepository' | 'listRecentCommits' | 'listReleases' | 'getConfigFile' | 'putConfigFile'>,
+    private readonly auth: Pick<AuthService, 'getGitHubCredentials' | 'getSession'>,
+    private readonly github: Pick<GitHubClient, 'getRepository' | 'listRecentCommits' | 'listReleases' | 'getConfigFile'
+      | 'putConfigFile' | 'createReleaseWithAssets' | 'deleteRelease'>,
     private readonly cache: MetadataCacheStore,
     private readonly fixturesDir: string,
+    private readonly localBuildsDir: string,
   ) {}
 
   getConfig(): Promise<JamConfigDocument> {
@@ -158,7 +198,7 @@ export class JamService implements IJamBackendService {
         branch = input.defaultBranch ?? repo.defaultBranch;
       }
       const game = mutation.registerGame(config, input, url, branch, now);
-      if (context.source === 'github') return (await this.gameActivity(game, context.token)).game;
+      if (context.source === 'github') return (await this.gameActivity(game, context.token, context.ref)).game;
     });
   }
 
@@ -174,7 +214,7 @@ export class JamService implements IJamBackendService {
     return this.operations.run(async () => {
       const context = await this.getContext();
       if (context.source === 'demo') {
-        const { config } = await this.loadDemo(true);
+        const { config } = await this.loadDemo();
         return mutation.getGame(this.publishConfig(config, context.settings), gameId);
       }
 
@@ -185,7 +225,7 @@ export class JamService implements IJamBackendService {
       }
       if (!cached) throw new Error('Sync the GitHub config before refreshing game activity.');
       const current = mutation.getGame(cached.activity, gameId);
-      const { game, error } = await this.gameActivity(current, context.token);
+      const { game, error } = await this.gameActivity(current, context.token, context.ref);
       if (error) throw new Error(error);
       cached.activity.games = cached.activity.games.map((entry) => entry.id === gameId ? game : entry);
       await this.cache.saveGitHub(context.key, cached, cached.etag);
@@ -242,14 +282,121 @@ export class JamService implements IJamBackendService {
     return this.mutate('Publish sample update', async (config, now, context) => {
       if (context.source !== 'demo') throw new Error('Switch to the local sample jam to publish a fixture update.');
       const game = mutation.getGame(config, gameId);
+      if (game.id !== 'signal-drift' || !game.latestRelease?.buildAsset?.downloadUrl.startsWith(FIXTURE_PROTOCOL)) {
+        throw new Error('The sample update is available for the Signal Drift fixture.');
+      }
       const existing = game.releases?.find((release) => release.tagName === 'v1.1.0');
-      const release = await createSampleV11Release(gameId, this.fixturesDir);
-      if (existing) release.publishedAt = existing.publishedAt;
+      const zipName = SAMPLE_FIXTURE_FILES.SIGNAL_DRIFT_V1_1_ZIP;
+      const manifestName = SAMPLE_FIXTURE_FILES.SIGNAL_DRIFT_V1_1_MANIFEST;
+      const [archive, rawManifest] = await Promise.all([
+        stat(path.join(this.fixturesDir, zipName)), readFile(path.join(this.fixturesDir, manifestName), 'utf8'),
+      ]);
+      const manifest = releaseManifestSchema.parse(JSON.parse(rawManifest));
+      const release: ReleaseInfo = {
+        id: `${gameId}-v1.1.0`, tagName: 'v1.1.0', version: manifest.version, name: `${game.title} v1.1.0`,
+        body: manifest.notes ?? '', publishedAt: existing?.publishedAt ?? now, htmlUrl: '', prerelease: false, manifest,
+        buildAsset: { id: zipName, name: zipName, size: archive.size, downloadUrl: FIXTURE_PROTOCOL + zipName,
+          contentType: 'application/zip', sha256: manifest.sha256 },
+        manifestAsset: { id: manifestName, name: manifestName, size: Buffer.byteLength(rawManifest),
+          downloadUrl: FIXTURE_PROTOCOL + manifestName, contentType: 'application/json' },
+      };
       game.releases = [release, ...(game.releases ?? []).filter((entry) => entry.tagName !== release.tagName)];
       game.latestRelease = release;
       game.updatedAt = now;
       return undefined;
     });
+  }
+
+  castGameVote(input: CastGameVoteInput): Promise<JamConfigDocument> {
+    return this.mutate('Cast game vote', async (config, now) => {
+      mutation.castGameVote(config, input, mutation.voterIdentity((await this.auth.getSession()).user), now);
+    });
+  }
+
+  suggestTheme(input: SuggestThemeInput): Promise<JamConfigDocument> {
+    return this.mutate('Suggest jam theme', async (config, now) => {
+      mutation.suggestTheme(config, input, mutation.voterIdentity((await this.auth.getSession()).user), now);
+    });
+  }
+
+  toggleThemeVote(nominationId: string): Promise<JamConfigDocument> {
+    return this.mutate('Vote for jam theme', async (config) => {
+      mutation.toggleThemeVote(config, nominationId, mutation.voterIdentity((await this.auth.getSession()).user));
+    });
+  }
+
+  removeThemeNomination(nominationId: string): Promise<JamConfigDocument> {
+    return this.mutate('Remove jam theme nomination', (config) => mutation.removeThemeNomination(config, nominationId));
+  }
+
+  inspectBuildSource(sourcePath: string) {
+    return inspectBuildSource(sourcePath);
+  }
+
+  async deployGameBuild(rawInput: DeployGameBuildInput) {
+    const input = deployGameBuildInputSchema.parse(rawInput);
+    const version = normalizeVersion(input.version);
+    if (Boolean(input.repoOwner) !== Boolean(input.repoName)) throw new Error('Enter both the GitHub repository owner and name.');
+    let deployed: { game: GameProject; release: ReleaseInfo } | undefined;
+    let cleanup: ((error: unknown) => Promise<void>) | undefined;
+    const config = await this.mutate('Deploy game build', async (document, now, context) => {
+      const { user } = await this.auth.getSession();
+      const token = context.source === 'github' ? context.token : (await this.auth.getGitHubCredentials())?.token;
+      const ref = context.settings.configRepo;
+      const owner = input.repoOwner ?? ref?.owner;
+      const name = input.repoName ?? ref?.repo;
+      let repository: Parameters<typeof mutation.prepareBuildGame>[4];
+      if (token && owner && name) {
+        if (!/^[\w-]+$/.test(owner) || !/^(?!\.{1,2}$)[\w.-]+$/.test(name)) {
+          throw new Error('Enter a valid GitHub repository owner and name.');
+        }
+        const shared = ref?.owner.toLowerCase() === owner.toLowerCase() && ref.repo.toLowerCase() === name.toLowerCase();
+        const branch = shared ? ref.branch : (await this.github.getRepository(owner, name, token)).defaultBranch;
+        repository = { owner, name, url: repoUrl(owner, name), branch, shared };
+      }
+      const game = mutation.prepareBuildGame(document, input, user, now, repository);
+      const tagName = repository?.shared ? `${game.id}-v${version}` : `v${version}`;
+      const previous = game.releases ?? (game.latestRelease ? [game.latestRelease] : []);
+      if (previous.some((entry) => entry.version === version)) throw new Error('This version is already published. Choose a new version.');
+
+      const staging = repository ? await mkdtemp(path.join(tmpdir(), 'friday-builds-publish-')) : undefined;
+      try {
+        const build = await packageBuildSource({
+          ...input, targetDir: staging ?? this.localBuildsDir, gameId: game.id, engine: game.engine, version,
+        });
+        let release: ReleaseInfo;
+        if (repository && token) {
+          const { owner, name } = repository;
+          release = await this.github.createReleaseWithAssets(owner, name, {
+            ...build, tagName, name: `${game.title} v${version}`, body: input.releaseNotes ?? '',
+          }, token);
+          cleanup = async (error) => {
+            if (error instanceof GitHubApiError && error.status >= 400 && error.status < 500) {
+              await this.github.deleteRelease(owner, name, release.id, token);
+            }
+          };
+        } else {
+          release = localRelease(game, build, now);
+          cleanup = async () => {
+            await Promise.all([build.zipPath, path.join(this.localBuildsDir, build.manifestFileName)]
+              .map((file) => rm(file, { force: true })));
+          };
+        }
+        game.latestRelease = release;
+        game.releases = [release, ...previous];
+        if (repository && token && context.source === 'demo') {
+          await this.saveDedicatedConfig(document, game, { owner: repository.owner, repo: repository.name,
+            branch: repository.branch, filePath: 'friday-builds.json' }, token, now);
+          cleanup = undefined;
+        }
+        deployed = { game, release };
+        return game;
+      } finally {
+        if (staging) await rm(staging, { recursive: true, force: true });
+      }
+    }, (error) => cleanup?.(error));
+    if (!deployed) throw new Error('The build could not be published.');
+    return { config, game: mutation.getGame(config, deployed.game.id), release: deployed.release };
   }
 
   async getDownloadAuthHeaders(url: string): Promise<Record<string, string>> {
@@ -280,35 +427,29 @@ export class JamService implements IJamBackendService {
     const ref = settings.configRepo;
     if (settings.demoModeEnabled || !ref) return { source: 'demo', settings };
     const credentials = await this.auth.getGitHubCredentials();
+    if (!credentials) return { source: 'demo', settings };
     const key = JSON.stringify([
-      credentials?.login.toLowerCase() ?? null,
+      credentials.login.toLowerCase(),
       ref.owner.toLowerCase(),
       ref.repo.toLowerCase(),
       ref.branch,
       ref.filePath,
     ]);
-    return { source: 'github', key, ref, token: credentials?.token, settings };
+    return { source: 'github', key, ref, token: credentials.token, settings };
   }
 
-  private async loadDemo(force = false) {
+  private async loadDemo() {
     const cached = await this.cache.getDemo();
-    if (cached) {
-      if ((force || !this.checkedSampleAssets) && await refreshSampleAssets(cached.config, this.fixturesDir)) {
-        await this.cache.saveDemo(cached.config, cached.syncStatus);
-      }
-      this.checkedSampleAssets = true;
-      return cached;
-    }
-    const config = await createSampleJamData(this.fixturesDir);
+    if (cached) return cached;
+    const config = emptyConfig();
     const syncStatus: SyncStatus = { state: 'success', lastSyncedAt: new Date().toISOString(), source: 'demo' };
     await this.cache.saveDemo(config, syncStatus);
-    this.checkedSampleAssets = true;
     return { config, syncStatus };
   }
 
   private async sync(context: Context, force: boolean): Promise<SyncResult> {
     if (context.source === 'demo') {
-      const demo = await this.loadDemo(force);
+      const demo = await this.loadDemo();
       const syncStatus: SyncStatus = { state: 'success', lastSyncedAt: new Date().toISOString(), source: 'demo' };
       await this.cache.saveDemo(demo.config, syncStatus);
       return this.finishSync(demo.config, syncStatus, context.settings);
@@ -334,7 +475,7 @@ export class JamService implements IJamBackendService {
     const activity = withCachedActivity(remote.config, cached?.activity);
     let activityError: string | undefined;
     for (let index = 0; index < activity.games.length; index += 4) {
-      const batch = await Promise.all(activity.games.slice(index, index + 4).map((game) => this.gameActivity(game, context.token)));
+      const batch = await Promise.all(activity.games.slice(index, index + 4).map((game) => this.gameActivity(game, context.token, context.ref)));
       activity.games.splice(index, batch.length, ...batch.map((entry) => entry.game));
       activityError ??= batch.find((entry) => entry.error)?.error;
     }
@@ -345,7 +486,7 @@ export class JamService implements IJamBackendService {
     return this.finishSync(activity, syncStatus, context.settings);
   }
 
-  private async readRemote(context: RemoteContext, cached: CachedRemote) {
+  private async readRemote(context: Pick<RemoteContext, 'ref' | 'token'>, cached: CachedRemote) {
     const file = await this.github.getConfigFile(context.ref, context.token, cached?.etag);
     if (file.notModified) {
       if (!cached) throw new GitHubApiError('GitHub returned an unchanged config without a local copy.', 304);
@@ -369,7 +510,39 @@ export class JamService implements IJamBackendService {
     }
   }
 
-  private async gameActivity(game: GameProject, token?: string): Promise<{ game: GameProject; error?: string }> {
+  private async saveDedicatedConfig(local: JamConfigDocument, game: GameProject, ref: ConfigRepoRef, token: string, now: string) {
+    let config: JamConfigDocument;
+    let sha: string | undefined;
+    const context = { ref, token };
+    try {
+      ({ config, sha } = await this.readRemote(context, undefined));
+    } catch (error) {
+      if (!(error instanceof GitHubApiError) || error.status !== 404) throw error;
+      config = emptyConfig();
+    }
+    const jam = local.jams.find(({ id }) => id === game.jamId)!;
+    const sameJam = config.jams.find(({ id, number }) => id === jam.id || number === jam.number);
+    const sameGame = config.games.find(({ id }) => id === game.id);
+    if ((sameJam && (sameJam.id !== jam.id || sameJam.createdAt !== jam.createdAt))
+      || (sameGame && (sameGame.jamId !== jam.id || sameGame.createdAt !== game.createdAt))) {
+      throw new GitHubApiError('The repository already has a different jam or game with this ID.', 409);
+    }
+    const gameIds = [...new Set([...(sameJam?.gameIds ?? []), game.id])];
+    config.jams = [...config.jams.filter(({ id }) => id !== jam.id), { ...jam, gameIds }];
+    const developers = new Map(config.developers.map((developer) => [developer.id, developer]));
+    for (const developer of jam.developers) developers.set(developer.id, developer);
+    config.developers = [...developers.values()];
+    config.games = [...config.games.filter(({ id }) => id !== game.id), {
+      ...game, releases: game.releases?.filter((entry) => !entry.buildAsset?.downloadUrl.startsWith(LOCAL_BUILD_PROTOCOL)),
+    }];
+    if (local.activeJamId === jam.id && !config.activeJamId) config.activeJamId = jam.id;
+    config.updatedAt = now;
+    const validated = jamConfigDocumentSchema.parse(localFolders(config));
+    await this.github.putConfigFile(ref, `${JSON.stringify(validated, null, 2)}\n`, 'Friday Builds: Deploy game build', sha, token);
+  }
+
+  private async gameActivity(game: GameProject, token: string, configRepo: ConfigRepoRef): Promise<{ game: GameProject; error?: string }> {
+    if (game.repoUrl.startsWith(LOCAL_BUILD_PROTOCOL)) return { game };
     const [commits, releases] = await Promise.allSettled([
       this.github.listRecentCommits(game.repoOwner, game.repoName, game.defaultBranch, undefined, token),
       this.github.listReleases(game.repoOwner, game.repoName, token),
@@ -377,8 +550,15 @@ export class JamService implements IJamBackendService {
     const updated = { ...game };
     if (commits.status === 'fulfilled') updated.recentCommits = commits.value;
     if (releases.status === 'fulfilled') {
-      updated.releases = releases.value;
-      updated.latestRelease = latestBuild(releases.value);
+      const discovered = gameReleases(releases.value, game, configRepo);
+      const merged = new Map((game.releases ?? []).map((release) => [release.id, release]));
+      for (const release of discovered) {
+        const previous = merged.get(release.id);
+        if (previous?.buildAsset && !release.buildAsset) continue;
+        merged.set(release.id, { ...release, manifest: release.manifest ?? previous?.manifest });
+      }
+      updated.releases = [...merged.values()].sort((a, b) => compareVersions(b.version, a.version) || b.publishedAt.localeCompare(a.publishedAt));
+      updated.latestRelease = latestBuild(updated.releases);
     }
     const failure = [commits, releases].find((result) => result.status === 'rejected');
     return {
@@ -387,34 +567,48 @@ export class JamService implements IJamBackendService {
     };
   }
 
-  private mutate(commitMessage: string, operation: Mutation): Promise<JamConfigDocument> {
+  private mutate(commitMessage: string, operation: Mutation, onFailure?: (error: unknown) => Promise<void> | undefined): Promise<JamConfigDocument> {
     return this.operations.run(async () => {
       const context = await this.getContext();
       const now = new Date().toISOString();
       if (context.source === 'demo') {
         const { config, syncStatus } = await this.loadDemo();
-        await operation(config, now, context);
-        const validated = jamConfigDocumentSchema.parse({ ...config, updatedAt: now });
-        await this.cache.saveDemo(validated, syncStatus);
+        const validated = await this.withWriteCleanup(async () => {
+          await operation(config, now, context);
+          const validated = jamConfigDocumentSchema.parse({ ...config, updatedAt: now });
+          await this.cache.saveDemo(validated, syncStatus);
+          return validated;
+        }, onFailure);
         this.setSyncStatus(syncStatus);
         return this.publishConfig(validated, context.settings);
       }
 
-      if (!context.token) throw new Error('Sign in to GitHub before editing the shared jam config.');
       const cached = await this.cache.getGitHub(context.key);
       const remote = await this.readRemoteForMutation(context, cached);
       // The Contents API checks this revision, so a concurrent edit cannot be overwritten.
-      const enriched = await operation(remote.config, now, context);
-      const config = jamConfigDocumentSchema.parse({ ...localFolders(remote.config), updatedAt: now });
-      const { sha } = await this.github.putConfigFile(
-        context.ref, `${JSON.stringify(config, null, 2)}\n`, `Friday Builds: ${commitMessage}`, remote.sha, context.token,
-      );
+      const { enriched, config, sha } = await this.withWriteCleanup(async () => {
+        const enriched = await operation(remote.config, now, context);
+        const config = jamConfigDocumentSchema.parse({ ...localFolders(remote.config), updatedAt: now });
+        const { sha } = await this.github.putConfigFile(
+          context.ref, `${JSON.stringify(config, null, 2)}\n`, `Friday Builds: ${commitMessage}`, remote.sha, context.token,
+        );
+        return { enriched, config, sha };
+      }, onFailure);
       const activity = withCachedActivity(config, cached?.activity);
       if (enriched) activity.games = activity.games.map((game) => game.id === enriched.id ? enriched : game);
       const syncStatus: SyncStatus = { state: 'idle', lastSyncedAt: cached?.syncStatus.lastSyncedAt ?? null, source: 'github' };
       await this.cache.saveGitHub(context.key, { config, activity, sha, syncStatus });
       return this.finishSync(activity, syncStatus, context.settings).config;
     });
+  }
+
+  private async withWriteCleanup<T>(write: () => Promise<T>, cleanup?: (error: unknown) => Promise<void> | undefined): Promise<T> {
+    try {
+      return await write();
+    } catch (error) {
+      await cleanup?.(error)?.catch(() => console.error('Could not clean up the unpublished Friday Builds release.'));
+      throw error;
+    }
   }
 
   private setSyncStatus(status: SyncStatus): void {

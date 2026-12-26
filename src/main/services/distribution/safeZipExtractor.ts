@@ -1,5 +1,5 @@
 import { createWriteStream } from 'node:fs';
-import { lstat, mkdir, readFile, readdir } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -13,6 +13,9 @@ interface ExtractionOptions {
   maxFileCount?: number;
   signal?: AbortSignal;
 }
+
+export const MAX_BUILD_BYTES = 2 * 1024 ** 3;
+export const MAX_BUILD_FILES = 10_000;
 
 function entryPath(name: string, directory: boolean, targetDir: string) {
   const normalized = name.replace(/\\/g, '/');
@@ -92,8 +95,12 @@ function validateZipDirectory(buffer: Buffer, targetDir: string, maxEntries: num
   return count;
 }
 
-export async function extractSafeZip(archivePath: string, targetDir: string, options: ExtractionOptions = {}) {
-  const { maxUncompressedBytes = 2 * 1024 ** 3, maxFileCount = 10_000, signal } = options;
+export async function readSafeZip(archivePath: string, options: ExtractionOptions = {}) {
+  const { maxUncompressedBytes = MAX_BUILD_BYTES, maxFileCount = MAX_BUILD_FILES, signal } = options;
+  if ((await stat(archivePath)).size > MAX_BUILD_BYTES + 64 * 1024 ** 2) {
+    throw new Error('ZIP exceeds the maximum archive size');
+  }
+  const targetDir = path.dirname(path.resolve(archivePath));
   const archive = await readFile(archivePath, { signal });
   const count = validateZipDirectory(archive, targetDir, maxFileCount, maxUncompressedBytes);
   const zip = await JSZip.loadAsync(archive);
@@ -103,6 +110,12 @@ export async function extractSafeZip(archivePath: string, targetDir: string, opt
   });
   const paths = new Set(entries.map(({ name }) => name.toLowerCase()));
   if (entries.length !== count || paths.size !== count) throw new Error('ZIP contains colliding entry paths');
+  return entries;
+}
+
+export async function extractSafeZip(archivePath: string, targetDir: string, options: ExtractionOptions = {}) {
+  const { maxUncompressedBytes = MAX_BUILD_BYTES, signal } = options;
+  const entries = await readSafeZip(archivePath, options);
 
   const files = entries.filter(({ entry }) => !entry.dir);
   const wrapper = files[0]?.name.split('/')[0];

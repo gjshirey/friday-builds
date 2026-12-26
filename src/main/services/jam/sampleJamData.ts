@@ -313,5 +313,7 @@ export async function createSampleJamData(fixturesDir: string): Promise<JamConfi
     developers,
     jams,
     games: projects,
+    votes: [],
+    themeNominations: [],
   };
 }

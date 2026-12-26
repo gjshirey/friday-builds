@@ -5,8 +5,8 @@ import { z } from 'zod';
 import type { IBuildDistributionService } from '@shared/contracts/services';
 import { IPC_CHANNELS as channels } from '@shared/ipc/channels';
 import {
-  addDevlogInputSchema, appSettingsSchema, createJamInputSchema, gameProjectSchema, jamSchema,
-  registerGameInputSchema,
+  addDevlogInputSchema, appSettingsSchema, castGameVoteInputSchema, createJamInputSchema, deployGameBuildInputSchema,
+  gameProjectSchema, jamSchema, registerGameInputSchema, suggestThemeInputSchema,
 } from '@shared/schemas';
 import type { AuthSession, PathActionResult } from '@shared/types/domain';
 import { isSafeGameId } from '../services/distribution/installPaths';
@@ -97,6 +97,12 @@ export function registerIpcHandlers({
       const result = await dialog.showOpenDialog(window, { title, properties: ['openDirectory'] });
       return result.canceled ? null : result.filePaths[0] ?? null;
     },
+    [channels.APP_SELECT_ZIP_FILE]: async (window, value) => {
+      const result = await dialog.showOpenDialog(window, {
+        title: text.optional().parse(value), properties: ['openFile'], filters: [{ name: 'ZIP archives', extensions: ['zip'] }],
+      });
+      return result.canceled ? null : result.filePaths[0] ?? null;
+    },
 
     [channels.AUTH_GET_SESSION]: async () => publicSession(await authOperation(
       () => authService.getSession(), 'Could not read the GitHub session',
@@ -142,6 +148,16 @@ export function registerIpcHandlers({
     [channels.JAM_REFRESH_GAME_ACTIVITY]: (_window, id) => jamService.refreshGameActivity(gameId.parse(id)),
     [channels.JAM_DISCOVER_REPO]: (_window, owner, repo) => jamService.discoverRepo(text.parse(owner), text.parse(repo)),
     [channels.JAM_PUBLISH_SAMPLE_UPDATE]: (_window, id) => jamService.publishSampleUpdate(gameId.parse(id)),
+
+    [channels.VOTING_CAST_GAME_VOTE]: (_window, input) => jamService.castGameVote(castGameVoteInputSchema.parse(input)),
+    [channels.VOTING_SUGGEST_THEME]: (_window, input) => jamService.suggestTheme(suggestThemeInputSchema.parse(input)),
+    [channels.VOTING_TOGGLE_THEME_VOTE]: (_window, id) => jamService.toggleThemeVote(text.parse(id)),
+    [channels.VOTING_REMOVE_THEME_NOMINATION]: (_window, id) => jamService.removeThemeNomination(text.parse(id)),
+
+    [channels.DEPLOY_INSPECT_SOURCE]: (_window, source) => jamService.inspectBuildSource(localPath.parse(source)),
+    [channels.DEPLOY_PUBLISH_BUILD]: (_window, input) => jamService.deployGameBuild(
+      deployGameBuildInputSchema.extend({ sourcePath: localPath }).parse(input),
+    ),
 
     [channels.LIBRARY_LIST_INSTALLED]: () => installedGamesStore.list(),
     [channels.LIBRARY_INSTALL_GAME]: async (_window, input) => {

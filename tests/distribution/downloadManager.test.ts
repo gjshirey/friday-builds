@@ -64,6 +64,18 @@ describe('build downloads', () => {
     },
   );
 
+  it('limits local builds to a single safe filename in the local builds directory', async () => {
+    const localBuilds = path.join(root, 'local-builds');
+    await mkdir(localBuilds);
+    await writeFile(path.join(localBuilds, 'game.zip'), 'local archive');
+    const downloader = new DownloadManager(fixtures, localBuilds);
+    await downloader.download({ url: 'local-build://game.zip', destination });
+    await expect(readFile(destination, 'utf8')).resolves.toBe('local archive');
+    for (const name of ['../game.zip', 'folder/game.zip', '%2e%2e%2fgame.zip', 'game.zip?x=1', 'game.zip:stream']) {
+      await expect(downloader.download({ url: `local-build://${name}`, destination })).rejects.toThrow(/single local filename/i);
+    }
+  });
+
   it('rejects a mismatched checksum and removes the partial download', async () => {
     await expect(manager.download({
       url: 'fixture://game.zip', destination, expectedSha256: '0'.repeat(64),
