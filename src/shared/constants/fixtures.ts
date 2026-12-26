@@ -1,4 +1,5 @@
 export const FIXTURE_PROTOCOL = 'fixture://';
+export const LOCAL_BUILD_PROTOCOL = 'local-build://';
 
 export const SAMPLE_FIXTURE_FILES = {
   SIGNAL_DRIFT_V1_ZIP: 'signal-drift-win64-v1.0.0.zip',

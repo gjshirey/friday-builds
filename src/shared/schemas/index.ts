@@ -119,6 +119,32 @@ export const jamSchema = z.object({
   updatedAt: z.string(),
 });
 
+export const voteScoresSchema = z.object({
+  overall: z.number().int().min(1).max(5),
+  theme: z.number().int().min(1).max(5),
+  fun: z.number().int().min(1).max(5),
+  art: z.number().int().min(1).max(5),
+});
+
+export const gameVoteSchema = z.object({
+  gameId: z.string().min(1),
+  jamId: z.string().min(1),
+  voterId: z.string().min(1),
+  voterName: z.string().min(1),
+  scores: voteScoresSchema,
+  comment: z.string().max(1000).optional(),
+  updatedAt: z.string().min(1),
+});
+
+export const themeNominationSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(2).max(120),
+  pitch: z.string().max(400).default(''),
+  proposedBy: z.string().min(1),
+  voterIds: z.array(z.string().min(1)).default([]),
+  createdAt: z.string().min(1),
+});
+
 export const jamConfigDocumentSchema = z.object({
   schemaVersion: z.literal(1),
   communityName: z.string().min(1),
@@ -127,6 +153,8 @@ export const jamConfigDocumentSchema = z.object({
   developers: z.array(developerSchema),
   jams: z.array(jamSchema),
   games: z.array(gameProjectSchema),
+  votes: z.array(gameVoteSchema).default([]),
+  themeNominations: z.array(themeNominationSchema).default([]),
 });
 
 export const configRepoRefSchema = z.object({
@@ -182,4 +210,35 @@ export const addDevlogInputSchema = z.object({
   title: z.string().min(2).max(160),
   body: z.string().min(2).max(10000),
   tags: z.array(z.string()).optional(),
+});
+
+export const castGameVoteInputSchema = z.object({
+  jamId: z.string().min(1),
+  gameId: z.string().min(1),
+  scores: voteScoresSchema,
+  comment: z.string().max(1000).optional(),
+});
+
+export const suggestThemeInputSchema = z.object({
+  title: z.string().min(2).max(120),
+  pitch: z.string().max(400).default(''),
+});
+
+export const deployGameBuildInputSchema = z.object({
+  jamId: z.string().min(1),
+  existingGameId: z.string().min(1).optional(),
+  title: z.string().min(2).max(120),
+  tagline: z.string().max(240).optional(),
+  description: z.string().max(4000).optional(),
+  engine: z.string().max(80).optional(),
+  developerId: z.string().min(1).optional(),
+  version: z.string().min(1).max(40).regex(/^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/, 'Use a semantic version like 1.0.0'),
+  releaseNotes: z.string().max(4000).optional(),
+  sourcePath: z.string().min(1).max(4096),
+  executableRelativePath: z
+    .string()
+    .min(1)
+    .regex(safeRelativePathRegex, 'Executable must be a safe relative path'),
+  repoOwner: z.string().min(1).optional(),
+  repoName: z.string().min(1).optional(),
 });

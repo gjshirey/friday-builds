@@ -6,6 +6,8 @@ directories:
 files:
   - dist/**/*
   - dist-electron/**/*
+  - assets/icon.ico
+  - assets/icon.png
   - package.json
 extraResources:
   - from: fixtures/sample-game/dist
@@ -14,6 +16,7 @@ extraResources:
       - '**/*'
 asar: true
 win:
+  icon: assets/icon.ico
   target:
     - target: nsis
       arch:

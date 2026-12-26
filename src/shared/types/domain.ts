@@ -144,6 +144,27 @@ export interface Jam {
   updatedAt: string;
 }
 
+export type VoteCategory = 'overall' | 'theme' | 'fun' | 'art';
+
+export interface GameVote {
+  gameId: string;
+  jamId: string;
+  voterId: string;
+  voterName: string;
+  scores: Record<VoteCategory, number>;
+  comment?: string;
+  updatedAt: string;
+}
+
+export interface ThemeNomination {
+  id: string;
+  title: string;
+  pitch: string;
+  proposedBy: string;
+  voterIds: string[];
+  createdAt: string;
+}
+
 export interface JamConfigDocument {
   schemaVersion: 1;
   communityName: string;
@@ -152,6 +173,8 @@ export interface JamConfigDocument {
   developers: Developer[];
   jams: Jam[];
   games: GameProject[];
+  votes: GameVote[];
+  themeNominations: ThemeNomination[];
 }
 
 export type InstallState =
@@ -326,4 +349,53 @@ export interface RepoDiscoveryResult {
 export interface PathActionResult {
   ok: boolean;
   error?: string;
+}
+
+export interface CastGameVoteInput {
+  jamId: string;
+  gameId: string;
+  scores: Record<VoteCategory, number>;
+  comment?: string;
+}
+
+export interface SuggestThemeInput {
+  title: string;
+  pitch: string;
+}
+
+export interface DetectedExecutable {
+  relativePath: string;
+  kind: 'exe' | 'html' | 'script';
+  recommended: boolean;
+}
+
+export interface InspectBuildSourceResult {
+  sourcePath: string;
+  sourceType: 'folder' | 'zip';
+  suggestedTitle: string;
+  executables: DetectedExecutable[];
+  totalBytes: number;
+  fileCount: number;
+}
+
+export interface DeployGameBuildInput {
+  jamId: string;
+  existingGameId?: string;
+  title: string;
+  tagline?: string;
+  description?: string;
+  engine?: string;
+  developerId?: string;
+  version: string;
+  releaseNotes?: string;
+  sourcePath: string;
+  executableRelativePath: string;
+  repoOwner?: string;
+  repoName?: string;
+}
+
+export interface DeployGameBuildResult {
+  config: JamConfigDocument;
+  game: GameProject;
+  release: ReleaseInfo;
 }

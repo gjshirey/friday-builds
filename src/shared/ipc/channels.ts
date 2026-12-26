@@ -3,11 +3,15 @@ import type {
   AppBootstrapData,
   AppSettings,
   AuthSession,
+  CastGameVoteInput,
   CreateJamInput,
+  DeployGameBuildInput,
+  DeployGameBuildResult,
   DeviceFlowPollResult,
   DeviceFlowStartResult,
   DownloadProgress,
   GameProject,
+  InspectBuildSourceResult,
   InstallGameInput,
   InstalledGame,
   JamConfigDocument,
@@ -15,6 +19,7 @@ import type {
   RegisterGameInput,
   RepoDiscoveryResult,
   RunningGameSession,
+  SuggestThemeInput,
   SyncStatus,
   UpdateGameInput,
   UpdateJamInput,
@@ -28,6 +33,7 @@ export const IPC_CHANNELS = {
   APP_OPEN_EXTERNAL: 'app:openExternal',
   APP_OPEN_PATH: 'app:openPath',
   APP_SELECT_FOLDER: 'app:selectFolder',
+  APP_SELECT_ZIP_FILE: 'app:selectZipFile',
 
   AUTH_GET_SESSION: 'auth:getSession',
   AUTH_SIGN_IN_PAT: 'auth:signInWithPat',
@@ -47,6 +53,14 @@ export const IPC_CHANNELS = {
   JAM_REFRESH_GAME_ACTIVITY: 'jam:refreshGameActivity',
   JAM_DISCOVER_REPO: 'jam:discoverRepo',
   JAM_PUBLISH_SAMPLE_UPDATE: 'jam:publishSampleUpdate',
+
+  VOTING_CAST_GAME_VOTE: 'voting:castGameVote',
+  VOTING_SUGGEST_THEME: 'voting:suggestTheme',
+  VOTING_TOGGLE_THEME_VOTE: 'voting:toggleThemeVote',
+  VOTING_REMOVE_THEME_NOMINATION: 'voting:removeThemeNomination',
+
+  DEPLOY_INSPECT_SOURCE: 'deploy:inspectSource',
+  DEPLOY_PUBLISH_BUILD: 'deploy:publishBuild',
 
   LIBRARY_LIST_INSTALLED: 'library:listInstalled',
   LIBRARY_INSTALL_GAME: 'library:installGame',
@@ -75,6 +89,7 @@ export interface FridayBuildsApi {
     openExternal(url: string): Promise<void>;
     openPath(localPath: string): Promise<PathActionResult>;
     selectFolder(title?: string): Promise<string | null>;
+    selectZipFile(title?: string): Promise<string | null>;
   };
   auth: {
     getSession(): Promise<AuthSession>;
@@ -96,6 +111,16 @@ export interface FridayBuildsApi {
     refreshGameActivity(gameId: string): Promise<GameProject>;
     discoverRepo(repoOwner: string, repoName: string): Promise<RepoDiscoveryResult>;
     publishSampleUpdate(gameId: string): Promise<JamConfigDocument>;
+  };
+  voting: {
+    castGameVote(input: CastGameVoteInput): Promise<JamConfigDocument>;
+    suggestTheme(input: SuggestThemeInput): Promise<JamConfigDocument>;
+    toggleThemeVote(nominationId: string): Promise<JamConfigDocument>;
+    removeThemeNomination(nominationId: string): Promise<JamConfigDocument>;
+  };
+  deploy: {
+    inspectSource(sourcePath: string): Promise<InspectBuildSourceResult>;
+    publishBuild(input: DeployGameBuildInput): Promise<DeployGameBuildResult>;
   };
   library: {
     listInstalled(): Promise<InstalledGame[]>;

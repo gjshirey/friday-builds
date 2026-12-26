@@ -2,17 +2,22 @@ import type {
   AddDevlogInput,
   AppSettings,
   AuthSession,
+  CastGameVoteInput,
   CreateJamInput,
+  DeployGameBuildInput,
+  DeployGameBuildResult,
   DeviceFlowPollResult,
   DeviceFlowStartResult,
   DownloadProgress,
   GameProject,
+  InspectBuildSourceResult,
   InstalledGame,
   JamConfigDocument,
   RegisterGameInput,
   ReleaseInfo,
   RepoDiscoveryResult,
   RunningGameSession,
+  SuggestThemeInput,
   SyncStatus,
   UpdateGameInput,
   UpdateJamInput,
@@ -64,6 +69,12 @@ export interface IJamBackendService {
   refreshGameActivity(gameId: string): Promise<GameProject>;
   discoverRepo(repoOwner: string, repoName: string): Promise<RepoDiscoveryResult>;
   publishSampleUpdate(gameId: string): Promise<JamConfigDocument>;
+  castGameVote(input: CastGameVoteInput): Promise<JamConfigDocument>;
+  suggestTheme(input: SuggestThemeInput): Promise<JamConfigDocument>;
+  toggleThemeVote(nominationId: string): Promise<JamConfigDocument>;
+  removeThemeNomination(nominationId: string): Promise<JamConfigDocument>;
+  inspectBuildSource(sourcePath: string): Promise<InspectBuildSourceResult>;
+  deployGameBuild(input: DeployGameBuildInput): Promise<DeployGameBuildResult>;
   getDownloadAuthHeaders(url: string): Promise<Record<string, string>>;
   onSyncStatusChanged(cb: (status: SyncStatus) => void): () => void;
   onConfigUpdated(cb: (config: JamConfigDocument) => void): () => void;
