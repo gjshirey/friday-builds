@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 import type {
   AddDevlogInput, AppBootstrapData, AppSettings, AuthSession, CastGameVoteInput, CreateJamInput,
-  DeployGameBuildInput, JamConfigDocument, RunningGameSession, SuggestThemeInput, UpdateGameInput, UpdateJamInput,
+  DeployGameBuildInput, JamConfigDocument, RunningGameSession, ScaffoldStarterKitInput, SuggestThemeInput,
+  UpdateGameInput, UpdateJamInput,
 } from '@shared/types/domain';
 import { getClient, isPreview } from '../api/client';
 import { isActiveDownload, messageFromError } from './presentation';
@@ -184,6 +185,10 @@ function createActions(
     installLauncherUpdate: () => execute('updater-install', async () => {
       await api.updater.downloadAndInstall();
       notify('Starting installer…', 'info');
+    }),
+    listStarterKits: () => api.kits.list(),
+    scaffoldStarterKit: (input: ScaffoldStarterKitInput) => execute('kit-scaffold', () => api.kits.scaffold(input), {
+      success: 'Starter project created with AGENT.md.',
     }),
   };
 }

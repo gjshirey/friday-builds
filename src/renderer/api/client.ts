@@ -252,6 +252,49 @@ function createPreviewApi(): FridayBuildsApi {
         return { config: next, game, release };
       },
     },
+    kits: {
+      async list() {
+        return [
+          {
+            id: 'threejs-multiplayer',
+            name: 'Three.js 3D + WebRTC Room Codes',
+            engine: 'Three.js + Vite',
+            multiplayer: 'PeerJS P2P (4-letter room codes, zero port-forwarding)',
+            difficulty: 'Fastest',
+            tagline: 'Instant 3D web game with drop-in room-code multiplayer and LLM-ready AGENT.md.',
+            description: 'Best for fast weekend jams and non-coders pairing with an AI assistant.',
+            features: ['4-letter Room Code hosting', 'Live player movement sync', 'Pre-filled AGENT.md'],
+            includesAgentMd: true,
+            deployHint: 'Run npm install && npm run build, then deploy dist/ in Friday Builds.',
+          },
+          {
+            id: 'godot4-multiplayer',
+            name: 'Godot 4.3+ Multiplayer & UPnP Kit',
+            engine: 'Godot 4.3+ (GDScript)',
+            multiplayer: 'ENet UDP + Auto UPnP / LAN / Tailscale',
+            difficulty: 'Balanced',
+            tagline: 'Open-and-play Godot 4 project with Host/Join lobby and Windows export preset.',
+            description: 'Clean GDScript 2.0 foundation built around Godot 4 High-Level Multiplayer.',
+            features: ['ENet + auto UPnP forwarding', 'MultiplayerSpawner + Synchronizer', 'Windows export preset + AGENT.md'],
+            includesAgentMd: true,
+            deployHint: 'Export Windows Desktop into build/win64/, then deploy that folder.',
+          },
+          {
+            id: 'unreal5-multiplayer',
+            name: 'Unreal Engine 5 Listen Server Kit',
+            engine: 'Unreal Engine 5.4+ (C++ / BP)',
+            multiplayer: 'Listen Server + Direct IP / LAN / Tailscale',
+            difficulty: 'Advanced',
+            tagline: 'UE5 multiplayer foundation with Blueprint-callable hosting and Windows packager.',
+            description: 'Skip boilerplate UE5 networking setup with replicated character and packaging script.',
+            features: ['Blueprint HostListenServer / JoinByIPAddress', 'Replicated AJamCharacter', 'Windows packager + AGENT.md'],
+            includesAgentMd: true,
+            deployHint: 'Package for Windows (or run scripts/package-windows.ps1), then deploy Windows/.',
+          },
+        ];
+      },
+      async scaffold() { return requireDesktop('Creating projects from starter kits'); },
+    },
     library: {
       async listInstalled() { return Object.values(data.installedGames); },
       async installGame({ gameId, releaseTag }) {

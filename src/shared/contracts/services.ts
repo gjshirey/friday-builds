@@ -18,6 +18,9 @@ import type {
   ReleaseInfo,
   RepoDiscoveryResult,
   RunningGameSession,
+  ScaffoldStarterKitInput,
+  ScaffoldStarterKitResult,
+  StarterKitInfo,
   SuggestThemeInput,
   SyncStatus,
   UpdateGameInput,
@@ -101,4 +104,9 @@ export interface ILauncherUpdaterService {
   checkForUpdates(): Promise<LauncherUpdateState>;
   downloadAndInstall(): Promise<void>;
   onStateChanged(cb: (state: LauncherUpdateState) => void): () => void;
+}
+
+export interface IStarterKitService {
+  listKits(): StarterKitInfo[];
+  scaffoldKit(input: ScaffoldStarterKitInput, jam?: { theme: string; deadlineAt: string; rules: string[] } | null): Promise<ScaffoldStarterKitResult>;
 }

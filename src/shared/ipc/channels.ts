@@ -20,6 +20,9 @@ import type {
   RegisterGameInput,
   RepoDiscoveryResult,
   RunningGameSession,
+  ScaffoldStarterKitInput,
+  ScaffoldStarterKitResult,
+  StarterKitInfo,
   SuggestThemeInput,
   SyncStatus,
   UpdateGameInput,
@@ -61,6 +64,9 @@ export const IPC_CHANNELS = {
 
   DEPLOY_INSPECT_SOURCE: 'deploy:inspectSource',
   DEPLOY_PUBLISH_BUILD: 'deploy:publishBuild',
+
+  KITS_LIST: 'kits:list',
+  KITS_SCAFFOLD: 'kits:scaffold',
 
   LIBRARY_LIST_INSTALLED: 'library:listInstalled',
   LIBRARY_INSTALL_GAME: 'library:installGame',
@@ -125,6 +131,10 @@ export interface FridayBuildsApi {
   deploy: {
     inspectSource(sourcePath: string): Promise<InspectBuildSourceResult>;
     publishBuild(input: DeployGameBuildInput): Promise<DeployGameBuildResult>;
+  };
+  kits: {
+    list(): Promise<StarterKitInfo[]>;
+    scaffold(input: ScaffoldStarterKitInput): Promise<ScaffoldStarterKitResult>;
   };
   library: {
     listInstalled(): Promise<InstalledGame[]>;

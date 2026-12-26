@@ -57,6 +57,10 @@ const api: FridayBuildsApi = {
     inspectSource: (sourcePath) => ipcRenderer.invoke(channels.DEPLOY_INSPECT_SOURCE, sourcePath),
     publishBuild: (input) => ipcRenderer.invoke(channels.DEPLOY_PUBLISH_BUILD, input),
   },
+  kits: {
+    list: () => ipcRenderer.invoke(channels.KITS_LIST),
+    scaffold: (input) => ipcRenderer.invoke(channels.KITS_SCAFFOLD, input),
+  },
   settings: {
     get: () => ipcRenderer.invoke(channels.SETTINGS_GET),
     update: (patch) => ipcRenderer.invoke(channels.SETTINGS_UPDATE, patch),

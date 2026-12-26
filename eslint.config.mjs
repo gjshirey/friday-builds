@@ -5,7 +5,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'dist-electron/**', 'release/**', 'node_modules/**', 'fixtures/**/dist/**'],
+    ignores: ['dist/**', 'dist-electron/**', 'release/**', 'node_modules/**', 'starter-kits/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

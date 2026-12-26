@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState } from 'react';
-import { Archive, ArrowRight, ArrowUpRight, CalendarPlus, Clock3, Github, Pencil, Plus, Radio, Star, Upload } from 'lucide-react';
+import { Archive, ArrowRight, ArrowUpRight, CalendarPlus, Clock3, Github, Layers, Pencil, Plus, Radio, Star, Upload } from 'lucide-react';
 import type { Jam } from '@shared/types/domain';
 import { getCountdownParts } from '@shared/utils/semver';
 import { ArtworkVisual } from '../components/ArtworkVisual';
@@ -26,8 +26,8 @@ function Countdown({ deadline }: { deadline: string }) {
   </div>;
 }
 
-function JamHero({ jam, deploy, vote, edit, archive }: {
-  jam: Jam; deploy: () => void; vote: () => void; edit: () => void; archive: () => void;
+function JamHero({ jam, deploy, vote, openKits, edit, archive }: {
+  jam: Jam; deploy: () => void; vote: () => void; openKits: () => void; edit: () => void; archive: () => void;
 }) {
   return <section className="jam-hero" aria-label="This week's theme">
     <ArtworkVisual source={jam.bannerArtwork} seed={jam.id} className="hero-art" />
@@ -44,6 +44,7 @@ function JamHero({ jam, deploy, vote, edit, archive }: {
         </details>}
         <div className="hero-actions">
           <Button variant="primary" onClick={deploy}><Upload /> Deploy Your Game</Button>
+          <Button className="hero-secondary" onClick={openKits}><Layers /> Starter Kits</Button>
           <Button className="hero-secondary" onClick={vote}><Star /> Vote on Entries</Button>
         </div>
       </div>
@@ -58,10 +59,11 @@ function JamHero({ jam, deploy, vote, edit, archive }: {
   </section>;
 }
 
-export function DashboardView({ openGame, openLibrary, openVoting, openThemeBallot, openSettings, openDeploy, localOnly, continueLocally }: {
+export function DashboardView({ openGame, openLibrary, openVoting, openKits, openThemeBallot, openSettings, openDeploy, localOnly, continueLocally }: {
   openGame: (id: string) => void;
   openLibrary: (jamId: string) => void;
   openVoting: (jamId: string, gameId?: string) => void;
+  openKits: () => void;
   openThemeBallot: () => void;
   openSettings: () => void;
   openDeploy: (jamId: string) => void;
@@ -91,7 +93,7 @@ export function DashboardView({ openGame, openLibrary, openVoting, openThemeBall
     {data.syncStatus.state === 'error' && <ErrorBanner action={<Button size="small" busy={pending.has('sync')} onClick={() => void actions.sync()}>Retry sync</Button>}>
       {data.syncStatus.error ?? 'The shared jam repo could not sync.'}
     </ErrorBanner>}
-    {jam ? <JamHero jam={jam} deploy={() => openDeploy(jam.id)} vote={() => openVoting(jam.id)} edit={() => setDialog('edit')} archive={() => setDialog('archive')} />
+    {jam ? <JamHero jam={jam} deploy={() => openDeploy(jam.id)} vote={() => openVoting(jam.id)} openKits={openKits} edit={() => setDialog('edit')} archive={() => setDialog('archive')} />
       : <section className="jam-hero jam-hero--empty" aria-label="Start a week">
         <ArtworkVisual seed="friday-builds-week" className="hero-art" />
         <div className="hero-overlay" />

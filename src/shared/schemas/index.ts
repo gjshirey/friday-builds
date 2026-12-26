@@ -248,3 +248,10 @@ export const deployGameBuildInputSchema = z.object({
   repoOwner: z.string().min(1).optional(),
   repoName: z.string().min(1).optional(),
 });
+
+export const scaffoldStarterKitInputSchema = z.object({
+  kitId: z.string().min(1).max(64),
+  projectName: z.string().min(2).max(80),
+  destinationParentDir: z.string().min(1).max(4096),
+  jamId: z.string().min(1).optional(),
+});

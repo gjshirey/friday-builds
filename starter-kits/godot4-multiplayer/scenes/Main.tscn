@@ -1,0 +1,113 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/Main.gd" id="1_main"]
+
+[sub_resource type="Environment" id="Environment_1"]
+background_mode = 1
+background_color = Color(0.05, 0.06, 0.09, 1)
+ambient_light_color = Color(0.55, 0.62, 0.78, 1)
+ambient_light_energy = 0.6
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_floor"]
+size = Vector3(36, 1, 36)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_floor"]
+albedo_color = Color(0.11, 0.13, 0.18, 1)
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="BoxMesh_floor"]
+material = SubResource("StandardMaterial3D_floor")
+size = Vector3(36, 1, 36)
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_1")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.86, -0.35, 0.35, 0, 0.7, 0.7, -0.5, -0.6, 0.6, 8, 14, 8)
+shadow_enabled = true
+
+[node name="Floor" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Floor"]
+shape = SubResource("BoxShape3D_floor")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Floor"]
+mesh = SubResource("BoxMesh_floor")
+
+[node name="Players" type="Node3D" parent="."]
+
+[node name="MultiplayerSpawner" type="MultiplayerSpawner" parent="."]
+_spawnable_scenes = PackedStringArray("res://scenes/Player.tscn")
+spawn_path = NodePath("../Players")
+
+[node name="CanvasLayer" type="CanvasLayer" parent="."]
+
+[node name="StatusLabel" type="Label" parent="CanvasLayer"]
+offset_left = 18.0
+offset_top = 14.0
+offset_right = 420.0
+offset_bottom = 40.0
+text = "{{GAME_TITLE}} — Ready"
+
+[node name="LobbyPanel" type="PanelContainer" parent="CanvasLayer"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -180.0
+offset_top = -140.0
+offset_right = 180.0
+offset_bottom = 140.0
+
+[node name="VBox" type="VBoxContainer" parent="CanvasLayer/LobbyPanel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="CanvasLayer/LobbyPanel/VBox"]
+layout_mode = 2
+text = "{{GAME_TITLE}} — Theme: {{JAM_THEME}}"
+horizontal_alignment = 1
+
+[node name="NameInput" type="LineEdit" parent="CanvasLayer/LobbyPanel/VBox"]
+layout_mode = 2
+text = "Player"
+placeholder_text = "Your Name"
+
+[node name="ModeRow" type="HBoxContainer" parent="CanvasLayer/LobbyPanel/VBox"]
+layout_mode = 2
+
+[node name="SoloButton" type="Button" parent="CanvasLayer/LobbyPanel/VBox/ModeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Play Solo"
+
+[node name="HostButton" type="Button" parent="CanvasLayer/LobbyPanel/VBox/ModeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Host Game"
+
+[node name="JoinRow" type="HBoxContainer" parent="CanvasLayer/LobbyPanel/VBox"]
+layout_mode = 2
+
+[node name="AddressInput" type="LineEdit" parent="CanvasLayer/LobbyPanel/VBox/JoinRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Host IP (default 127.0.0.1)"
+
+[node name="JoinButton" type="Button" parent="CanvasLayer/LobbyPanel/VBox/JoinRow"]
+layout_mode = 2
+text = "Join"
+
+[node name="ErrorLabel" type="Label" parent="CanvasLayer/LobbyPanel/VBox"]
+layout_mode = 2
+modulate = Color(1, 0.55, 0.55, 1)
+autowrap_mode = 2
+
+[connection signal="pressed" from="CanvasLayer/LobbyPanel/VBox/ModeRow/SoloButton" to="." method="_on_solo_pressed"]
+[connection signal="pressed" from="CanvasLayer/LobbyPanel/VBox/ModeRow/HostButton" to="." method="_on_host_pressed"]
+[connection signal="pressed" from="CanvasLayer/LobbyPanel/VBox/JoinRow/JoinButton" to="." method="_on_join_pressed"]

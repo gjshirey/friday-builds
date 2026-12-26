@@ -6,6 +6,7 @@ import { ElectronSecretStore } from './ipc/electronSecretStore';
 import { registerIpcHandlers } from './ipc/registerIpcHandlers';
 import { createCoreServices } from './services';
 import { BuildDistributionService } from './services/distribution/buildDistributionService';
+import { StarterKitService } from './services/kits/starterKitService';
 import { LauncherUpdaterService } from './services/updater/launcherUpdater';
 
 let window: BrowserWindow | null = null;
@@ -33,6 +34,9 @@ async function start() {
 
   const defaultInstallRootDir = path.join(userDataDir, 'games');
   const localBuildsDir = path.join(userDataDir, 'local-builds');
+  const starterKitsDir = app.isPackaged
+    ? path.join(process.resourcesPath, 'starter-kits')
+    : path.join(root, 'starter-kits');
   await Promise.all([defaultInstallRootDir, localBuildsDir].map((directory) => mkdir(directory, { recursive: true })));
   const core = createCoreServices({
     userDataDir,
@@ -42,6 +46,7 @@ async function start() {
     secretStore: new ElectronSecretStore(userDataDir),
   });
   const distribution = new BuildDistributionService(core);
+  const starterKits = new StarterKitService(starterKitsDir);
   const updater = new LauncherUpdaterService({
     currentVersion: app.getVersion(),
     updatesDir: path.join(userDataDir, 'updates'),
@@ -49,7 +54,7 @@ async function start() {
     authService: core.authService,
     onQuitForInstall: () => app.quit(),
   });
-  const unregister = registerIpcHandlers({ ...core, distribution, updater, getWindow: () => window, isRendererUrl });
+  const unregister = registerIpcHandlers({ ...core, distribution, starterKits, updater, getWindow: () => window, isRendererUrl });
   app.once('will-quit', unregister);
 
   async function createWindow() {

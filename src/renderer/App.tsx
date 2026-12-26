@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
-  Activity, Archive, CalendarDays, Download, FolderGit2, Gamepad2,
+  Activity, Archive, CalendarDays, Download, FolderGit2, Gamepad2, Layers,
   LibraryBig, LoaderCircle, Minus, RefreshCw, Settings, Square, Star, X,
 } from 'lucide-react';
 import { AppProvider, useApp, useSnapshot } from './state/AppContext';
@@ -12,6 +12,7 @@ import { DashboardView } from './views/DashboardView';
 import { WorkspacesView } from './views/WorkspacesView';
 import { LibraryView } from './views/LibraryView';
 import { VotingView } from './views/VotingView';
+import { StarterKitsView } from './views/StarterKitsView';
 import { SettingsView } from './views/SettingsView';
 import './styles/index.css';
 
@@ -19,6 +20,7 @@ const navigation = [
   { key: 'dashboard', label: 'This Week', icon: CalendarDays },
   { key: 'library', label: 'Library', icon: LibraryBig },
   { key: 'voting', label: 'Voting', icon: Star },
+  { key: 'kits', label: 'Starter Kits', icon: Layers },
   { key: 'settings', label: 'Settings', icon: Settings },
 ] as const;
 
@@ -108,11 +110,12 @@ function Shell() {
 
   const pages = {
     dashboard: <DashboardView openGame={openGame} openSettings={openSettings} openDeploy={openDeploy} openVoting={openVoting}
-      openThemeBallot={() => navigate({ view: 'voting', themeBallot: true })} openLibrary={(jamId) => navigate({ view: 'library', jamId })}
-      localOnly={localOnly} continueLocally={() => setLocalOnly(true)} />,
+      openKits={() => navigate({ view: 'kits' })} openThemeBallot={() => navigate({ view: 'voting', themeBallot: true })}
+      openLibrary={(jamId) => navigate({ view: 'library', jamId })} localOnly={localOnly} continueLocally={() => setLocalOnly(true)} />,
     workspaces: <WorkspacesView key={route.request} gameId={route.gameId} openLibrary={openGame} openDeploy={openDeploy} openThisWeek={openThisWeek} />,
     library: <LibraryView key={route.request} gameId={route.gameId} jamId={route.jamId} openWorkspace={openWorkspace} openDeploy={openDeploy} openVoting={openVoting} openThisWeek={openThisWeek} />,
     voting: <VotingView key={route.request} initialWeek={route.jamId} gameId={route.gameId} themeBallot={route.themeBallot} onWeekStarted={openThisWeek} />,
+    kits: <StarterKitsView />,
     settings: <SettingsView />,
   };
   return <div className="app-shell">

@@ -2,11 +2,11 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron';
 import { z } from 'zod';
-import type { IBuildDistributionService, ILauncherUpdaterService } from '@shared/contracts/services';
+import type { IBuildDistributionService, ILauncherUpdaterService, IStarterKitService } from '@shared/contracts/services';
 import { IPC_CHANNELS as channels } from '@shared/ipc/channels';
 import {
   addDevlogInputSchema, appSettingsSchema, castGameVoteInputSchema, createJamInputSchema, deployGameBuildInputSchema,
-  gameProjectSchema, jamSchema, registerGameInputSchema, suggestThemeInputSchema,
+  gameProjectSchema, jamSchema, registerGameInputSchema, scaffoldStarterKitInputSchema, suggestThemeInputSchema,
 } from '@shared/schemas';
 import type { AuthSession, PathActionResult } from '@shared/types/domain';
 import { isSafeGameId } from '../services/distribution/installPaths';
@@ -30,6 +30,7 @@ const updateGame = gameProjectSchema.pick({
 
 interface IpcOptions extends CoreServices {
   distribution: IBuildDistributionService;
+  starterKits: IStarterKitService;
   updater: ILauncherUpdaterService;
   getWindow: () => BrowserWindow | null;
   isRendererUrl: (url: string) => boolean;
@@ -65,7 +66,7 @@ async function openDirectory(directory: string): Promise<PathActionResult> {
 }
 
 export function registerIpcHandlers({
-  settingsStore, installedGamesStore, authService, jamService, distribution, updater, getWindow, isRendererUrl,
+  settingsStore, installedGamesStore, authService, jamService, distribution, starterKits, updater, getWindow, isRendererUrl,
 }: IpcOptions): () => void {
   const handlers: Record<InvokeChannel, Handler> = {
     [channels.APP_GET_BOOTSTRAP]: async () => {
@@ -158,6 +159,15 @@ export function registerIpcHandlers({
     [channels.DEPLOY_PUBLISH_BUILD]: (_window, input) => jamService.deployGameBuild(
       deployGameBuildInputSchema.extend({ sourcePath: localPath }).parse(input),
     ),
+
+    [channels.KITS_LIST]: () => starterKits.listKits(),
+    [channels.KITS_SCAFFOLD]: async (_window, rawInput) => {
+      const input = scaffoldStarterKitInputSchema.extend({ destinationParentDir: localPath }).strict().parse(rawInput);
+      const config = await jamService.getConfig();
+      const targetJamId = input.jamId ?? config.activeJamId;
+      const jam = targetJamId ? config.jams.find((item) => item.id === targetJamId) ?? null : null;
+      return starterKits.scaffoldKit(input, jam);
+    },
 
     [channels.LIBRARY_LIST_INSTALLED]: () => installedGamesStore.list(),
     [channels.LIBRARY_INSTALL_GAME]: async (_window, input) => {

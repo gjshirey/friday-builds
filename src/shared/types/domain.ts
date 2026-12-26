@@ -426,3 +426,31 @@ export interface DeployGameBuildResult {
   game: GameProject;
   release: ReleaseInfo;
 }
+
+export interface StarterKitInfo {
+  id: string;
+  name: string;
+  engine: string;
+  multiplayer: string;
+  difficulty: 'Fastest' | 'Balanced' | 'Advanced';
+  tagline: string;
+  description: string;
+  features: string[];
+  includesAgentMd: boolean;
+  deployHint: string;
+}
+
+export interface ScaffoldStarterKitInput {
+  kitId: string;
+  projectName: string;
+  destinationParentDir: string;
+  jamId?: string;
+}
+
+export interface ScaffoldStarterKitResult {
+  kitId: string;
+  projectDir: string;
+  projectName: string;
+  filesCreated: number;
+  agentMdPath: string;
+}
