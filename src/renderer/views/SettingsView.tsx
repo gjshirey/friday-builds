@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   Copy, ExternalLink, FolderOpen, Github, HardDrive, KeyRound, LogOut,
-  RefreshCw, Settings2, ShieldCheck,
+  RefreshCw, Settings2,
 } from 'lucide-react';
 import type { ConfigRepoRef, DeviceFlowStartResult } from '@shared/types/domain';
 import { Button, ErrorBanner, Field, PageHeading, StatusPill } from '../components/ui';
@@ -23,7 +23,7 @@ function GithubAuthentication() {
   const [flowMessage, setFlowMessage] = useState('');
   const [flowError, setFlowError] = useState('');
   const busy = pending.has('auth') || pending.has('device-start');
-  const isDemo = data.settings.demoModeEnabled || data.auth.mode === 'demo';
+  const connected = data.auth.authenticated && data.auth.mode === 'github';
 
   useEffect(() => {
     if (!attempt) return;
@@ -80,7 +80,7 @@ function GithubAuthentication() {
     if (!(input instanceof HTMLInputElement)) return;
     const token = input.value.trim();
     input.value = '';
-    if (token && await actions.signInWithPat(token)) notify('Signed in to GitHub.');
+    if (token && await actions.connectGitHub(token)) notify('Signed in to GitHub.');
   }
 
   async function startDevice(event: FormEvent<HTMLFormElement>) {
@@ -110,19 +110,15 @@ function GithubAuthentication() {
 
   return <section className="panel settings-panel">
     <div className="section-heading">
-      <div><h2><Github size={19} /> GitHub authentication</h2>
-        <p>{data.auth.authenticated && data.auth.user ? 'Connected as @' + data.auth.user.login : isDemo ? 'Using local demo projects.' : 'Connect your GitHub account to sync private repositories.'}</p></div>
-      <StatusPill tone={isDemo ? 'amber' : data.auth.authenticated ? 'mint' : 'neutral'} dot>{isDemo ? 'Demo Mode' : data.auth.authenticated ? 'Connected' : 'Signed out'}</StatusPill>
+      <div><h2><Github size={19} /> GitHub Connection</h2>
+        <p>{connected && data.auth.user ? 'Connected as @' + data.auth.user.login : 'Sign in to share builds and ballots with your jam.'}</p></div>
+      <StatusPill tone={connected ? 'mint' : 'neutral'} dot>{connected ? 'Connected' : 'Signed out'}</StatusPill>
     </div>
-    <div className="settings-row">
-      <div><strong>Demo Mode</strong><p>Use sample games and builds without a GitHub account.</p></div>
-      <label className="switch"><input type="checkbox" aria-label="Demo Mode" checked={isDemo} disabled={busy || Boolean(attempt)} onChange={(event) => void actions.setDemoMode(event.target.checked)} /><span /></label>
-    </div>
-    {data.auth.authenticated && !isDemo && <div className="button-row">
+    {connected && <div className="button-row">
       <Button disabled={Boolean(attempt)} busy={pending.has('auth')} onClick={() => void actions.signOut()}><LogOut /> Sign out</Button>
       {data.auth.user?.profileUrl && <Button variant="ghost" onClick={() => void actions.openExternal(data.auth.user!.profileUrl!)}><ExternalLink /> GitHub profile</Button>}
     </div>}
-    {(!data.auth.authenticated || isDemo) && <>
+    {!connected && <>
       <div className="filter-tabs settings-tabs" role="group" aria-label="Sign-in method">
         <button type="button" className={method === 'pat' ? 'active' : undefined} aria-pressed={method === 'pat'} disabled={Boolean(attempt) || busy} onClick={() => setMethod('pat')}>Personal access token</button>
         <button type="button" className={method === 'device' ? 'active' : undefined} aria-pressed={method === 'device'} disabled={Boolean(attempt) || busy} onClick={() => setMethod('device')}>GitHub device flow</button>
@@ -154,7 +150,7 @@ function GithubAuthentication() {
         {flowError && <ErrorBanner>{flowError}</ErrorBanner>}
       </div>}
     </>}
-    <div className="security-note"><ShieldCheck size={18} /><p>The desktop app encrypts saved GitHub tokens with Electron’s OS-backed <code>safeStorage</code>. The renderer clears the token field as soon as you submit and keeps zero tokens in storage. {data.auth.storageBackend === 'memory' && 'The current credential store is memory-only.'}</p></div>
+    {connected && data.auth.storageBackend === 'memory' && <p className="muted">This sign-in lasts until you close Friday Builds.</p>}
   </section>;
 }
 
@@ -166,26 +162,32 @@ function ConfigRepository({ config }: { config: ConfigRepoRef | null }) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const field = (key: string) => String(form.get(key) ?? '').trim();
-    const [owner, repo, branch, filePath] = ['owner', 'repo', 'branch', 'filePath'].map(field);
-    if (!/^[a-z\d-]+$/i.test(owner) || !/^(?!\.{1,2}$)[a-z\d_.-]+$/i.test(repo) || !branch || !filePath) {
-      setError('Enter a GitHub owner, repository name, branch, and configuration file path.');
+    const repository = field('repository');
+    const match = /^(?:https:\/\/github\.com\/)?([a-z\d-]+)\/(?!\.{1,2}\/?$)([a-z\d_.-]+?)\/?$/i.exec(repository);
+    if (!match) {
+      setError('Enter owner/repo or paste the GitHub repository URL.');
       return;
     }
+    const [, owner, repo] = match;
     setError('');
-    await actions.saveSettings({ configRepo: { owner, repo, branch, filePath } });
+    await actions.saveSettings({ configRepo: { owner, repo, branch: field('branch') || 'main', filePath: field('filePath') || 'friday-builds.json' } });
   }
   return <section className="panel settings-panel">
     <div className="section-heading">
-      <div><h2><Github size={18} /> Shared jam configuration</h2><p>Choose the GitHub repository that publishes your jam configuration.</p></div>
+      <div><h2><Github size={18} /> Shared Jam Repo</h2><p>Use the same repository as your jam group to share weeks, builds, and votes.</p></div>
       <Button variant="secondary" busy={syncing} onClick={() => void actions.sync()}><RefreshCw /> Sync now</Button>
     </div>
     <form className="stack" onSubmit={save}>
-      <div className="form-grid">
-        <Field label="Owner"><input name="owner" required defaultValue={config?.owner} /></Field>
-        <Field label="Repository"><input name="repo" required defaultValue={config?.repo} /></Field>
-        <Field label="Branch"><input name="branch" required defaultValue={config?.branch ?? 'main'} /></Field>
-        <Field label="File path"><input name="filePath" required defaultValue={config?.filePath ?? 'friday-builds.json'} /></Field>
-      </div>
+      <Field label="GitHub repository" hint="Enter owner/repo or paste the repository URL.">
+        <input name="repository" placeholder="owner/repo" required defaultValue={config && config.owner + '/' + config.repo || ''} />
+      </Field>
+      <details className="workflow-details">
+        <summary>Repository settings</summary>
+        <div className="form-grid">
+          <Field label="Branch"><input name="branch" defaultValue={config?.branch ?? 'main'} /></Field>
+          <Field label="Config file"><input name="filePath" defaultValue={config?.filePath ?? 'friday-builds.json'} /></Field>
+        </div>
+      </details>
       {error && <ErrorBanner>{error}</ErrorBanner>}
       {data.syncStatus.state === 'error' && <ErrorBanner>{data.syncStatus.error ?? 'The repository could not sync.'}</ErrorBanner>}
       <div className="button-row split">
@@ -197,7 +199,7 @@ function ConfigRepository({ config }: { config: ConfigRepoRef | null }) {
 }
 
 export function SettingsView() {
-  const { data, actions, pending } = useSnapshot();
+  const { data, actions, pending, preview } = useSnapshot();
   const settings = data.settings;
   const config = settings.configRepo;
   const saving = pending.has('settings');
@@ -207,15 +209,15 @@ export function SettingsView() {
       <GithubAuthentication />
       <ConfigRepository key={JSON.stringify(config)} config={config} />
       <section className="panel settings-panel">
-        <div className="section-heading"><div><h2><HardDrive size={18} /> Install directory</h2><p>New game installations will use this folder.</p></div></div>
+        <div className="section-heading"><div><h2><HardDrive size={18} /> Install Directory</h2><p>New game installations will use this folder.</p></div></div>
         <p className="folder-path">{settings.installRootDir}</p>
         <div className="button-row">
-          <Button busy={saving} onClick={() => void actions.chooseInstallRoot()}><FolderOpen /> Choose folder</Button>
-          <Button variant="ghost" onClick={() => void actions.openPath(settings.installRootDir)}>Open folder</Button>
+          <Button busy={saving} disabled={preview} onClick={() => void actions.chooseInstallRoot()}><FolderOpen /> Choose folder</Button>
+          <Button variant="ghost" disabled={preview} onClick={() => void actions.openPath(settings.installRootDir)}>Open folder</Button>
         </div>
       </section>
       <section className="panel settings-panel">
-        <div className="section-heading"><h2><Settings2 size={18} /> Launcher behavior</h2></div>
+        <div className="section-heading"><h2><Settings2 size={18} /> Launcher Preferences</h2></div>
         <div className="settings-row">
           <div><strong>Check releases at startup</strong><p>Check GitHub for new builds when Friday Builds opens.</p></div>
           <label className="switch"><input type="checkbox" aria-label="Check releases at startup" checked={settings.autoCheckReleasesOnLaunch} disabled={saving} onChange={(event) => void actions.saveSettings({ autoCheckReleasesOnLaunch: event.target.checked })} /><span /></label>

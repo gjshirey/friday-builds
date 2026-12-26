@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
-  AddDevlogInput, AppBootstrapData, AppSettings, AuthSession, CreateJamInput,
-  JamConfigDocument, RegisterGameInput, RunningGameSession, UpdateGameInput, UpdateJamInput,
+  AddDevlogInput, AppBootstrapData, AppSettings, AuthSession, CastGameVoteInput, CreateJamInput,
+  DeployGameBuildInput, JamConfigDocument, RunningGameSession, SuggestThemeInput, UpdateGameInput, UpdateJamInput,
 } from '@shared/types/domain';
 import { getClient, isPreview } from '../api/client';
 import { isActiveDownload, messageFromError } from './presentation';
@@ -62,14 +62,23 @@ function createActions(
     }),
     openExternal: (url: string) => execute('external:' + url, () => api.app.openExternal(url)),
     openPath: (path: string) => execute('open-path:' + path, () => pathAction(api.app.openPath(path))),
-    createJam: (input: CreateJamInput) => saveConfig('create-jam', () => api.jam.createJam(input), 'Jam created.'),
-    updateJam: (input: UpdateJamInput) => saveConfig('update-jam:' + input.jamId, () => api.jam.updateJam(input), 'Jam settings saved.'),
-    archiveJam: (id: string) => saveConfig('archive:' + id, () => api.jam.archiveJam(id), 'Jam archived. Its games are still in the library.'),
-    registerGame: (input: RegisterGameInput) => saveConfig('register:' + input.jamId, () => api.jam.registerGame(input), 'Game registered.'),
+    createJam: (input: CreateJamInput) => saveConfig('create-jam', () => api.jam.createJam(input), 'Week started.'),
+    updateJam: (input: UpdateJamInput) => saveConfig('update-jam:' + input.jamId, () => api.jam.updateJam(input), 'Week saved.'),
+    archiveJam: (id: string) => saveConfig('archive:' + id, () => api.jam.archiveJam(id), 'Week archived. Its games are in the Library.'),
     updateGame: (input: UpdateGameInput) => saveConfig('edit:' + input.gameId, () => api.jam.updateGame(input), 'Workspace saved.'),
     addDevlog: (input: AddDevlogInput) => saveConfig('devlog:' + input.gameId, () => api.jam.addDevlog(input), 'Devlog posted.'),
-    publishSampleUpdate: (id: string) => saveConfig('sample:' + id, () => api.jam.publishSampleUpdate(id), 'Signal Drift v1.1.0 is available.'),
-    discoverRepo: (owner: string, repo: string) => execute('discover', () => api.jam.discoverRepo(owner, repo)),
+    castGameVote: (input: CastGameVoteInput) => saveConfig('vote:' + input.gameId, () => api.voting.castGameVote(input), 'Vote saved.'),
+    suggestTheme: (input: SuggestThemeInput) => saveConfig('suggest-theme', () => api.voting.suggestTheme(input), 'Theme pitched.'),
+    toggleThemeVote: (id: string) => saveConfig('theme-vote:' + id, () => api.voting.toggleThemeVote(id), ''),
+    removeThemeNomination: (id: string) => saveConfig('theme-vote:' + id, () => api.voting.removeThemeNomination(id), 'Theme removed.'),
+    selectFolder: () => api.app.selectFolder('Choose your game build folder'),
+    selectZipFile: () => api.app.selectZipFile('Choose your game ZIP'),
+    inspectBuildSource: (path: string) => api.deploy.inspectSource(path),
+    deployGameBuild: (input: DeployGameBuildInput, onError: (message: string) => void) => execute('deploy', async () => {
+      const result = await api.deploy.publishBuild(input);
+      apply((snapshot) => ({ ...snapshot, config: result.config }));
+      return result;
+    }, { success: 'Build published.', reportError: (message) => { onError(message); return false; } }),
     refreshGame: (id: string) => execute('refresh:' + id, async () => {
       const game = await api.jam.refreshGameActivity(id);
       apply((snapshot) => ({
@@ -104,7 +113,7 @@ function createActions(
         return settings;
       }
     }),
-    signInWithPat: (token: string) => execute('auth', async () => {
+    connectGitHub: (token: string) => execute('auth', async () => {
       try {
         return await reloadAuth(await api.auth.signInWithPat(token));
       } catch (error) {
@@ -113,11 +122,6 @@ function createActions(
       }
     }),
     signOut: () => execute('auth', async () => reloadAuth(await api.auth.signOut())),
-    setDemoMode: (enabled: boolean) => execute('auth', async () => {
-      if (enabled) return reloadAuth(await api.auth.enableDemoMode());
-      await api.settings.update({ demoModeEnabled: false });
-      return reloadAuth(await api.auth.getSession());
-    }),
     startDeviceFlow: (clientId: string) => execute('device-start', () => api.auth.startDeviceFlow(clientId)),
     pollDeviceFlow: (clientId: string, deviceCode: string) => api.auth.pollDeviceFlow(clientId, deviceCode),
     finishDeviceFlow: (auth: AuthSession) => execute('auth', () => reloadAuth(auth)),

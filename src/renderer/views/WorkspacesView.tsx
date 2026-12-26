@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import {
-  ArrowUpRight, BookOpen, ExternalLink, FlaskConical, FolderGit2, FolderOpen, GitCommitHorizontal,
-  Image, LibraryBig, Pencil, RefreshCw, Tag,
+  ArrowUpRight, BookOpen, ExternalLink, FolderGit2, FolderOpen, GitCommitHorizontal,
+  Image, LibraryBig, Pencil, RefreshCw, Tag, Upload,
 } from 'lucide-react';
 import type { GameProject, GameStatus } from '@shared/types/domain';
-import { compareVersions } from '@shared/utils/semver';
 import { ArtworkVisual } from '../components/ArtworkVisual';
 import { Button, EmptyState, ErrorBanner, Field, Modal, PageHeading, StatusPill } from '../components/ui';
 import { useSnapshot } from '../state/AppContext';
@@ -89,8 +88,8 @@ function Devlogs({ game }: { game: GameProject }) {
   </section>;
 }
 
-function ProjectWorkspace({ game, openLibrary }: { game: GameProject; openLibrary: () => void }) {
-  const { data, actions, pending } = useSnapshot();
+function ProjectWorkspace({ game, openLibrary, deploy }: { game: GameProject; openLibrary: () => void; deploy: () => void }) {
+  const { data, actions, pending, preview } = useSnapshot();
   const [editing, setEditing] = useState(false);
   const [screenshot, setScreenshot] = useState<number>();
   const [pendingStatus, setPendingStatus] = useState<GameStatus>();
@@ -98,9 +97,7 @@ function ProjectWorkspace({ game, openLibrary }: { game: GameProject; openLibrar
   const jam = data.config.jams.find((item) => item.id === game.jamId);
   const release = game.latestRelease;
   const localPath = data.settings.localProjectFolders[game.id] ?? game.localFolderPath;
-  const showUpdate = (data.settings.demoModeEnabled || data.auth.mode === 'demo')
-    && game.id === 'signal-drift'
-    && ![release, ...(game.releases ?? [])].some((item) => item && compareVersions(item.version, '1.1.0') >= 0);
+  const hasRepo = /^https:\/\/github\.com\//i.test(game.repoUrl);
   const commits = game.recentCommits ?? [];
   return <>
     <section className="workspace-hero panel">
@@ -113,15 +110,16 @@ function ProjectWorkspace({ game, openLibrary }: { game: GameProject; openLibrar
         <h2>{game.title}</h2>
         <p className="muted">{[developer?.displayName, game.engine, game.tagline].filter(Boolean).join(' · ')}</p>
         <div className="button-row">
-          <Button onClick={() => void actions.openExternal(game.repoUrl)}><FolderGit2 /> {game.repoOwner}/{game.repoName} <ArrowUpRight /></Button>
+          {hasRepo && <Button onClick={() => void actions.openExternal(game.repoUrl)}><FolderGit2 /> {game.repoOwner}/{game.repoName} <ArrowUpRight /></Button>}
           <Button variant="ghost" onClick={openLibrary}><LibraryBig /> View in library</Button>
+          {jam && jam.status !== 'archived' && <Button variant="primary" onClick={deploy}><Upload /> Deploy New Version</Button>}
         </div>
       </div>
     </section>
     <div className="workspace-grid">
       <section className="panel workspace-panel">
         <div className="section-heading"><h2><GitCommitHorizontal size={19} /> Repository activity</h2>
-          <Button size="small" busy={pending.has('refresh:' + game.id)} onClick={() => void actions.refreshGame(game.id)}><RefreshCw /> Refresh</Button>
+          {hasRepo && <Button size="small" busy={pending.has('refresh:' + game.id)} onClick={() => void actions.refreshGame(game.id)}><RefreshCw /> Refresh</Button>}
         </div>
         {release && <div className="release-line"><Tag size={15} /><span>Latest release <strong>{versionLabel(release.version)}</strong></span><span className="muted">{dateLabel(release.publishedAt)}</span>
           {release.htmlUrl && <Button variant="ghost" size="icon" aria-label="Open latest release" onClick={() => void actions.openExternal(release.htmlUrl)}><ExternalLink /></Button>}
@@ -129,8 +127,7 @@ function ProjectWorkspace({ game, openLibrary }: { game: GameProject; openLibrar
         {commits.length ? <ul className="commit-list">{commits.map((commit) => <li key={commit.sha}>
           <GitCommitHorizontal size={16} /><div><p>{commit.message.split('\n')[0]}</p><small>{commit.author} · {dateLabel(commit.date)}</small></div>
           <button type="button" className="commit-sha" aria-label={'Open commit ' + commit.shortSha} onClick={() => void actions.openExternal(commit.url)}>{commit.shortSha} <ArrowUpRight size={12} /></button>
-        </li>)}</ul> : <p className="muted">No commits loaded. Refresh to check the repository.</p>}
-        {showUpdate && <div className="sample-update"><Button variant="secondary" busy={pending.has('sample:' + game.id)} onClick={() => void actions.publishSampleUpdate(game.id)}><FlaskConical /> Simulate v1.1.0 Release</Button></div>}
+        </li>)}</ul> : <p className="muted">{hasRepo ? 'No commits loaded. Refresh to check the repository.' : 'This game has a local build.'}</p>}
       </section>
       <section className="panel workspace-panel stack">
         <div className="section-heading"><h2>Project settings</h2></div>
@@ -147,7 +144,7 @@ function ProjectWorkspace({ game, openLibrary }: { game: GameProject; openLibrar
         <div className="field"><span>Local project folder</span><p className="folder-path">{localPath || 'No folder linked'}</p></div>
         <div className="button-row">
           {localPath && <Button size="small" onClick={() => void actions.openPath(localPath)}><FolderOpen /> Open</Button>}
-          <Button size="small" busy={pending.has('local-folder:' + game.id)} onClick={() => void actions.setLocalFolder(game.id)}>{localPath ? 'Change folder' : 'Choose folder'}</Button>
+          <Button size="small" disabled={preview} busy={pending.has('local-folder:' + game.id)} onClick={() => void actions.setLocalFolder(game.id)}>{localPath ? 'Change folder' : 'Choose folder'}</Button>
           {data.settings.localProjectFolders[game.id] && <Button variant="ghost" size="small" disabled={pending.has('local-folder:' + game.id)} onClick={() => void actions.setLocalFolder(game.id, true)}>Unlink</Button>}
         </div>
       </section>
@@ -172,7 +169,9 @@ function ProjectWorkspace({ game, openLibrary }: { game: GameProject; openLibrar
   </>;
 }
 
-export function WorkspacesView({ gameId, openLibrary }: { gameId?: string; openLibrary: (id: string) => void }) {
+export function WorkspacesView({ gameId, openLibrary, openDeploy, openThisWeek }: {
+  gameId?: string; openLibrary: (id: string) => void; openDeploy: (jamId: string, gameId: string) => void; openThisWeek: () => void;
+}) {
   const { data } = useSnapshot();
   const [selected, setSelected] = useState(gameId);
   const [includeArchived, setIncludeArchived] = useState(() => data.config.jams.some((jam) => jam.status === 'archived'
@@ -189,7 +188,9 @@ export function WorkspacesView({ gameId, openLibrary }: { gameId?: string; openL
         <FolderGit2 size={16} /> {item.title}{archivedJams.has(item.jamId) && <span>Archived</span>}
       </button>)}
     </div>}
-    {game ? <ProjectWorkspace key={game.id} game={game} openLibrary={() => openLibrary(game.id)} />
-      : <EmptyState icon={<FolderGit2 />} title="No active workspaces">{archivedJams.size > 0 ? 'Turn on archived games to see past workspaces.' : 'Register a game in Jam Manager to create a workspace.'}</EmptyState>}
+    {game ? <ProjectWorkspace key={game.id} game={game} openLibrary={() => openLibrary(game.id)} deploy={() => openDeploy(game.jamId, game.id)} />
+      : <EmptyState icon={<FolderGit2 />} title="No active workspaces" action={archivedJams.size === 0 && <Button onClick={openThisWeek}>Go to This Week</Button>}>
+        {archivedJams.size > 0 ? 'Turn on archived games to see past workspaces.' : 'Deploy a game from This Week to create a workspace.'}
+      </EmptyState>}
   </>;
 }

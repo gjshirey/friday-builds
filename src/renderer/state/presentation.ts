@@ -1,4 +1,4 @@
-import type { AppBootstrapData, DownloadProgress, GameProject, GameStatus, InstallState, JamConfigDocument } from '@shared/types/domain';
+import type { AppBootstrapData, AuthSession, DownloadProgress, GameProject, GameStatus, GameVote, InstallState, JamConfigDocument, VoteCategory } from '@shared/types/domain';
 import { isNewerVersion } from '@shared/utils/semver';
 
 export const gameStatuses: Record<GameStatus, string> = {
@@ -50,4 +50,29 @@ export function listInput(value: string) {
 
 export function versionLabel(version: string) {
   return /^v/i.test(version) ? version : 'v' + version;
+}
+
+export const voteCategories = [
+  { key: 'overall', label: 'Overall', award: 'Overall Winner' },
+  { key: 'theme', label: 'Theme Fit', award: 'Best Theme Fit' },
+  { key: 'fun', label: 'Fun', award: 'Most Fun' },
+  { key: 'art', label: 'Art & Vibe', award: 'Best Art & Vibe' },
+] as const;
+
+export function voterIdFor(auth: AuthSession) {
+  return auth.user?.login.toLowerCase() ?? 'local';
+}
+
+export function rankGames(games: GameProject[], votes: GameVote[], category: VoteCategory) {
+  return games.flatMap((game) => {
+    const scores = votes.filter((vote) => vote.jamId === game.jamId && vote.gameId === game.id);
+    if (!scores.length) return [];
+    const average = scores.reduce((sum, vote) => sum + vote.scores[category], 0) / scores.length;
+    return [{ game, average, count: scores.length }];
+  }).sort((a, b) => b.average - a.average || b.count - a.count || a.game.title.localeCompare(b.game.title));
+}
+
+export function leadingGames(games: GameProject[], votes: GameVote[], category: VoteCategory) {
+  const ranked = rankGames(games, votes, category);
+  return ranked.filter((entry) => entry.average === ranked[0].average && entry.count === ranked[0].count);
 }

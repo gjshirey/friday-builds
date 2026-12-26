@@ -1,17 +1,19 @@
 import { useState } from 'react';
-import { ArrowDownToLine, ChevronDown, ExternalLink, FolderGit2, FolderOpen, Gamepad2, Package, Play, Search, Trash2 } from 'lucide-react';
+import { ArrowDownToLine, ExternalLink, FolderGit2, FolderOpen, Gamepad2, Package, Play, Search, Star, Trash2, Trophy, Upload } from 'lucide-react';
 import type { GameProject } from '@shared/types/domain';
 import { formatBytes } from '@shared/utils/semver';
 import { ArtworkVisual } from '../components/ArtworkVisual';
 import { BuildStatus, GameAction, GameCard, TransferProgress } from '../components/Games';
 import { Button, EmptyState, ErrorBanner, Modal, PageHeading, StatusPill } from '../components/ui';
 import { useSnapshot } from '../state/AppContext';
-import { dateLabel, findDeveloper, installState, versionLabel } from '../state/presentation';
+import { dateLabel, findDeveloper, installState, leadingGames, versionLabel } from '../state/presentation';
 
-const filters = ['All', 'Installed', 'Available', 'Updates'] as const;
+const filters = ['All', 'Installed', 'Updates'] as const;
 type Filter = typeof filters[number];
 
-function GameDetails({ game, close, openWorkspace }: { game: GameProject; close: () => void; openWorkspace: () => void }) {
+function GameDetails({ game, close, openWorkspace, deployUpdate, rateGame }: {
+  game: GameProject; close: () => void; openWorkspace: () => void; deployUpdate: () => void; rateGame: () => void;
+}) {
   const { data, actions, pending, installErrors } = useSnapshot();
   const [confirm, setConfirm] = useState(false);
   const jam = data.config.jams.find((item) => item.id === game.jamId);
@@ -24,10 +26,14 @@ function GameDetails({ game, close, openWorkspace }: { game: GameProject; close:
   return <Modal title={game.title} onClose={close} drawer>
     <div className="detail-cover"><ArtworkVisual source={game.coverArtwork} seed={game.id} /></div>
     <div className="detail-summary">
-      <div className="inline-list"><BuildStatus game={game} />{jam && <StatusPill>{jam.title}</StatusPill>}</div>
-      <p className="detail-byline">{[developer?.displayName ?? game.repoOwner, game.engine].filter(Boolean).join(' · ')}</p>
+      <div className="inline-list"><BuildStatus game={game} />{jam && <StatusPill>Week #{jam.number} · {jam.theme}</StatusPill>}</div>
+      {developer && <p className="detail-byline">{developer.displayName}</p>}
       {game.tagline && <p className="detail-tagline">{game.tagline}</p>}
       {game.description && <p className="description-text">{game.description}</p>}
+      <div className="button-row">
+        {jam && <Button onClick={rateGame}><Star /> Rate Game</Button>}
+        {jam && jam.status !== 'archived' && <Button onClick={deployUpdate}><Upload /> Deploy Update</Button>}
+      </div>
     </div>
     <div className="detail-section">
       <h3><Package size={17} /> Local build</h3>
@@ -72,7 +78,14 @@ function GameDetails({ game, close, openWorkspace }: { game: GameProject; close:
   </Modal>;
 }
 
-export function LibraryView({ gameId, jamId, openWorkspace }: { gameId?: string; jamId?: string; openWorkspace: (id: string) => void }) {
+export function LibraryView({ gameId, jamId, openWorkspace, openDeploy, openVoting, openThisWeek }: {
+  gameId?: string;
+  jamId?: string;
+  openWorkspace: (id: string) => void;
+  openDeploy: (jamId: string, gameId: string) => void;
+  openVoting: (jamId: string, gameId: string) => void;
+  openThisWeek: () => void;
+}) {
   const { data } = useSnapshot();
   const [selection, setSelection] = useState(gameId);
   const [jamFilter, setJamFilter] = useState(jamId ?? 'all');
@@ -80,35 +93,63 @@ export function LibraryView({ gameId, jamId, openWorkspace }: { gameId?: string;
   const [search, setSearch] = useState('');
   const query = search.trim().toLocaleLowerCase();
   const game = data.config.games.find((item) => item.id === selection);
+  const weeks = [...data.config.jams].sort((a, b) => b.number - a.number);
   const matching = data.config.games.filter((item) => {
     const developer = findDeveloper(data.config, item);
-    const searchable = [item.title, item.tagline, item.engine, item.repoName, developer?.displayName, developer?.githubUsername, ...item.tags].join(' ').toLocaleLowerCase();
+    const week = weeks.find((jam) => jam.id === item.jamId);
+    const searchable = [item.title, item.tagline, week?.title, week?.theme, item.engine, item.repoName, developer?.displayName, developer?.githubUsername, ...item.tags].join(' ').toLocaleLowerCase();
     return (jamFilter === 'all' || jamFilter === item.jamId) && searchable.includes(query);
   });
   const installed = matching.filter((item) => data.installedGames[item.id]);
-  const available = matching.filter((item) => item.latestRelease?.buildAsset && !data.installedGames[item.id]);
   const updates = matching.filter((item) => installState(data, item) === 'update-available');
-  const entries = { All: matching, Installed: installed, Available: available, Updates: updates };
+  const entries = { All: matching, Installed: installed, Updates: updates };
+  const ungrouped = entries[filter].filter((item) => !weeks.some((week) => week.id === item.jamId));
+  const groups = weeks.filter((week) => (jamFilter === 'all' || week.id === jamFilter)
+    && ((!query && filter === 'All') || entries[filter].some((item) => item.jamId === week.id)));
   return <>
-    <PageHeading title="Game Library" description="Every game from your active and archived jams." />
+    <PageHeading title="Library" description="Find game builds by week and theme." />
     <section className="library">
-      <div className="library-controls">
-        <label className="search-input"><Search size={17} /><input type="search" placeholder="Search games…" aria-label="Search games" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
-        <label className="filter-select"><span className="sr-only">Filter by jam</span>
-          <select value={jamFilter} onChange={(event) => setJamFilter(event.target.value)}>
-            <option value="all">All jams</option>
-            {data.config.jams.map((jam) => <option key={jam.id} value={jam.id}>{jam.title}</option>)}
-          </select><ChevronDown size={16} aria-hidden="true" />
-        </label>
-      </div>
+      <label className="search-input"><Search size={17} /><input type="search" placeholder="Search games or themes…" aria-label="Search games or themes" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+      {weeks.length > 0 && <div className="week-filters project-tabs" role="group" aria-label="Filter by week and theme">
+        <button type="button" aria-pressed={jamFilter === 'all'} className={jamFilter === 'all' ? 'active' : undefined} onClick={() => setJamFilter('all')}>All Weeks</button>
+        {weeks.map((week) => <button key={week.id} type="button" aria-pressed={jamFilter === week.id} className={jamFilter === week.id ? 'active' : undefined}
+          onClick={() => setJamFilter(week.id)}>Week #{week.number} · {week.theme}</button>)}
+      </div>}
       <div className="filter-tabs" role="group" aria-label="Filter by install status">{filters.map((item) => <button
         type="button" key={item} aria-pressed={item === filter} className={item === filter ? 'active' : undefined} onClick={() => setFilter(item)}
       >{item} <span>{entries[item].length}</span></button>)}</div>
-      {entries[filter].length > 0 ? <div className="game-grid library-cards">{entries[filter].map((item) => <GameCard key={item.id} game={item} library open={() => setSelection(item.id)} />)}</div>
-        : <EmptyState icon={<Gamepad2 />} title={data.config.games.length ? 'No matching games' : 'Your library is empty'} action={
-          (query || jamFilter !== 'all' || filter !== 'All') && <Button onClick={() => { setSearch(''); setJamFilter('all'); setFilter('All'); }}>Clear filters</Button>
-        }>{data.config.games.length ? 'Try a different search or filter.' : 'Games appear here once they are registered to a jam.'}</EmptyState>}
+      <div className="week-groups">
+        {groups.map((week) => {
+          const games = entries[filter].filter((item) => item.jamId === week.id);
+          const winners = leadingGames(data.config.games.filter((item) => item.jamId === week.id), data.config.votes, 'overall');
+          return <section className="library-week" key={week.id}>
+            <header className="section-heading library-week-heading">
+              <div>
+                <div className="inline-list"><h2>Week #{week.number} · {week.theme}</h2><StatusPill tone={week.status === 'active' ? 'amber' : 'neutral'} dot>
+                  {{ active: 'Active', upcoming: 'Upcoming', archived: 'Archived' }[week.status]}
+                </StatusPill></div>
+                <p>{week.title} · {dateLabel(week.startsAt)} – {dateLabel(week.deadlineAt)}</p>
+              </div>
+              {winners.length > 0 && <StatusPill tone="amber"><Trophy size={13} />
+                {week.status === 'archived' ? winners.length > 1 ? 'Joint winners' : 'Winner' : 'Leading'} · {winners.map(({ game: winner }) => winner.title).join(' / ')}
+              </StatusPill>}
+            </header>
+            {games.length ? <div className="game-grid library-cards">{games.map((item) => <GameCard key={item.id} game={item} library open={() => setSelection(item.id)} />)}</div>
+              : <p className="panel library-week-empty muted">No games have been deployed to this week yet.</p>}
+          </section>;
+        })}
+        {ungrouped.length > 0 && <section className="library-week">
+          <div className="section-heading"><h2>Other Games</h2></div>
+          <div className="game-grid library-cards">{ungrouped.map((item) => <GameCard key={item.id} game={item} library open={() => setSelection(item.id)} />)}</div>
+        </section>}
+      </div>
+      {groups.length === 0 && ungrouped.length === 0 && (query || jamFilter !== 'all' || filter !== 'All'
+        ? <EmptyState icon={<Search />} title="No matching games" action={<Button onClick={() => { setSearch(''); setJamFilter('all'); setFilter('All'); }}>Clear filters</Button>} />
+        : <EmptyState icon={<Gamepad2 />} title="Your Library is empty" action={<Button onClick={openThisWeek}>Go to This Week</Button>}>
+          Start a week and publish a build to add your first game.
+        </EmptyState>)}
     </section>
-    {game && <GameDetails key={game.id} game={game} close={() => setSelection(undefined)} openWorkspace={() => openWorkspace(game.id)} />}
+    {game && <GameDetails key={game.id} game={game} close={() => setSelection(undefined)} openWorkspace={() => openWorkspace(game.id)}
+      deployUpdate={() => openDeploy(game.jamId, game.id)} rateGame={() => openVoting(game.jamId, game.id)} />}
   </>;
 }

@@ -1,0 +1,190 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { Archive, ArrowUp, CalendarPlus, Check, Lightbulb, Pencil, Plus, Star, Trash2, Trophy } from 'lucide-react';
+import type { GameProject, GameVote, Jam, ThemeNomination, VoteCategory } from '@shared/types/domain';
+import { ArtworkVisual } from '../components/ArtworkVisual';
+import { ArchiveWeekModal, WeekForm } from '../components/JamModals';
+import { Button, EmptyState, Field, PageHeading, StatusPill } from '../components/ui';
+import { useSnapshot } from '../state/AppContext';
+import { findDeveloper, leadingGames, voteCategories, voterIdFor } from '../state/presentation';
+
+const starValues = [1, 2, 3, 4, 5];
+const emptyScores = { overall: 0, theme: 0, fun: 0, art: 0 };
+
+function Standings({ games, votes }: { games: GameProject[]; votes: GameVote[] }) {
+  if (!votes.length) return null;
+  return <section className="panel standings">
+    <div className="section-heading"><h2><Trophy size={18} /> Category Standings</h2><span className="muted">{votes.length} {votes.length === 1 ? 'ballot' : 'ballots'}</span></div>
+    <div className="standings-grid">{voteCategories.map(({ key, award }) => {
+      const leaders = leadingGames(games, votes, key);
+      if (!leaders.length) return null;
+      return <div key={key} className="standing">
+        <small>{award}</small>
+        <strong>{leaders.map(({ game }) => game.title).join(' / ')}</strong>
+        <span><Star size={13} fill="currentColor" /> {leaders[0].average.toFixed(1)} / 5{leaders.length > 1 ? ' · Tie' : ''}</span>
+      </div>;
+    })}</div>
+  </section>;
+}
+
+function RatingCard({ game, voterId, selected }: { game: GameProject; voterId: string; selected: boolean }) {
+  const { data, actions, pending } = useSnapshot();
+  const votes = data.config.votes.filter((vote) => vote.jamId === game.jamId && vote.gameId === game.id);
+  const saved = votes.find((vote) => vote.voterId === voterId);
+  const [draft, setDraft] = useState<Partial<GameVote['scores']>>({});
+  const [noteDraft, setNoteDraft] = useState<string>();
+  const [showNote, setShowNote] = useState(Boolean(saved?.comment));
+  const formId = useId();
+  const card = useRef<HTMLElement>(null);
+  const developer = findDeveloper(data.config, game);
+  const scores = { ...(saved?.scores ?? emptyScores), ...draft };
+  const note = noteDraft ?? saved?.comment ?? '';
+  const busy = pending.has('vote:' + game.id);
+  const complete = Object.values(scores).every((value) => value >= 1);
+  const average = votes.length ? votes.reduce((sum, vote) => sum + vote.scores.overall, 0) / votes.length : undefined;
+
+  useEffect(() => {
+    if (selected) card.current?.focus();
+  }, [selected]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (complete && await actions.castGameVote({ jamId: game.jamId, gameId: game.id, scores, comment: note.trim() || undefined })) {
+      setDraft({});
+      setNoteDraft(undefined);
+    }
+  }
+
+  function rate(category: VoteCategory, value: number) {
+    setDraft((previous) => ({ ...previous, [category]: value }));
+  }
+
+  return <article className="panel rating-card" ref={card} tabIndex={-1} aria-label={'Rate ' + game.title}>
+    <header className="rating-header">
+      <div className="rating-art"><ArtworkVisual source={game.coverArtwork} seed={game.id} /></div>
+      <div>
+        <h3>{game.title}</h3>
+        {developer && <p className="muted">{developer.displayName}</p>}
+        {average !== undefined && <p className="rating-average"><Star size={13} fill="currentColor" /> {average.toFixed(1)} average · {votes.length} {votes.length === 1 ? 'vote' : 'votes'}</p>}
+      </div>
+    </header>
+    <form className="stack" onSubmit={submit}>
+      <div className="ratings-grid">{voteCategories.map(({ key, label }) => <fieldset key={key} className="star-field" disabled={busy}>
+        <legend>{label}</legend>
+        <div className="star-row">{starValues.map((value) => <label key={value} className={value <= scores[key] ? 'star-filled' : undefined}>
+          <input type="radio" className="sr-only" name={formId + key} value={value} checked={scores[key] === value}
+            aria-label={value + (value === 1 ? ' star' : ' stars')} onChange={() => rate(key, value)} />
+          <Star size={21} aria-hidden="true" />
+        </label>)}</div>
+      </fieldset>)}</div>
+      {showNote ? <Field label="Note or praise" hint="Optional."><textarea rows={2} maxLength={1000} disabled={busy} value={note} onChange={(event) => setNoteDraft(event.target.value)} /></Field>
+        : <Button variant="ghost" size="small" onClick={() => setShowNote(true)}><Plus /> Add a note</Button>}
+      <div className="button-row split rating-submit">
+        {saved ? <StatusPill tone="mint"><Check size={13} /> Your vote · {saved.scores.overall}/5 overall</StatusPill> : <span className="muted">Rate all four categories</span>}
+        <Button type="submit" variant="primary" size="small" busy={busy} disabled={!complete}>Save Vote</Button>
+      </div>
+    </form>
+  </article>;
+}
+
+function ThemeBallot({ voterId, startWeek }: { voterId: string; startWeek: (theme: ThemeNomination) => void }) {
+  const { data, actions, pending } = useSnapshot();
+  const [title, setTitle] = useState('');
+  const [pitch, setPitch] = useState('');
+  const ranked = [...data.config.themeNominations].sort((a, b) => b.voterIds.length - a.voterIds.length
+    || a.createdAt.localeCompare(b.createdAt) || a.title.localeCompare(b.title));
+  const top = ranked[0];
+  const suggesting = pending.has('suggest-theme');
+
+  async function suggest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (await actions.suggestTheme({ title: title.trim(), pitch: pitch.trim() })) {
+      setTitle('');
+      setPitch('');
+    }
+  }
+
+  return <div className="ballot-layout">
+    <section className="panel theme-pitch">
+      <h2><Lightbulb size={19} /> Pitch a Theme</h2>
+      <form className="stack" onSubmit={suggest}>
+        <Field label="Title"><input required minLength={2} maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
+        <Field label="Pitch" hint="Optional."><textarea rows={3} maxLength={400} value={pitch} onChange={(event) => setPitch(event.target.value)} /></Field>
+        <Button type="submit" variant="primary" busy={suggesting} disabled={title.trim().length < 2}><Plus /> Pitch Theme</Button>
+      </form>
+    </section>
+    <section className="theme-rankings">
+      <div className="section-heading">
+        <h2>Proposed Themes</h2>
+        {top?.voterIds.length > 0 && <Button size="small" onClick={() => startWeek(top)}><CalendarPlus /> Start Next Week with Top Theme</Button>}
+      </div>
+      {ranked.length ? <ol className="theme-list">{ranked.map((theme) => {
+        const voted = theme.voterIds.includes(voterId);
+        const busy = pending.has('theme-vote:' + theme.id);
+        return <li key={theme.id} className="panel theme-row">
+          <div>
+            <h3>{theme.title}</h3>
+            {theme.pitch && <p className="muted">{theme.pitch}</p>}
+          </div>
+          <div className="button-row">
+            <Button size="small" variant={voted ? 'play' : 'secondary'} aria-pressed={voted}
+              aria-label={(voted ? 'Remove upvote for ' : 'Upvote ') + theme.title + ', ' + theme.voterIds.length + ' votes'}
+              busy={busy} onClick={() => void actions.toggleThemeVote(theme.id)}>
+              {voted ? <Check /> : <ArrowUp />} {voted ? 'Voted' : 'Upvote'} <span className="mono">{theme.voterIds.length}</span>
+            </Button>
+            <Button size="small" variant="ghost" onClick={() => startWeek(theme)}>Use Theme</Button>
+            {theme.proposedBy === voterId && <Button variant="ghost" size="icon" aria-label={'Remove theme ' + theme.title}
+              disabled={busy} onClick={() => void actions.removeThemeNomination(theme.id)}><Trash2 /></Button>}
+          </div>
+        </li>;
+      })}</ol> : <EmptyState icon={<Lightbulb />} title="No themes proposed yet">Pitch an idea for next week.</EmptyState>}
+    </section>
+  </div>;
+}
+
+export function VotingView({ initialWeek, gameId, themeBallot, onWeekStarted }: {
+  initialWeek?: string;
+  gameId?: string;
+  themeBallot?: boolean;
+  onWeekStarted: () => void;
+}) {
+  const { data } = useSnapshot();
+  const [tab, setTab] = useState<'games' | 'themes'>(themeBallot ? 'themes' : 'games');
+  const [weekId, setWeekId] = useState(initialWeek);
+  const [dialog, setDialog] = useState<{ type: 'create'; theme?: ThemeNomination } | { type: 'edit' | 'archive'; jam: Jam }>();
+  const weeks = [...data.config.jams].sort((a, b) => b.number - a.number);
+  const jam = weeks.find((item) => item.id === (weekId ?? data.config.activeJamId)) ?? weeks[0];
+  const projects = data.config.games.filter((game) => game.jamId === jam?.id);
+  const votes = data.config.votes.filter((vote) => vote.jamId === jam?.id);
+  const voter = voterIdFor(data.auth);
+  const close = () => setDialog(undefined);
+
+  return <>
+    <PageHeading title="Voting" />
+    <div className="filter-tabs voting-tabs" role="group" aria-label="Ballot type">
+      <button type="button" aria-pressed={tab === 'games'} className={tab === 'games' ? 'active' : undefined} onClick={() => setTab('games')}>Game Voting</button>
+      <button type="button" aria-pressed={tab === 'themes'} className={tab === 'themes' ? 'active' : undefined} onClick={() => setTab('themes')}>Next Week’s Theme</button>
+    </div>
+    {tab === 'games' ? <div className="stack">
+      {jam ? <>
+        <div className="voting-controls">
+          <Field label="Week">
+            <select value={jam.id} onChange={(event) => setWeekId(event.target.value)}>
+              {weeks.map((week) => <option key={week.id} value={week.id}>Week #{week.number} · {week.theme}</option>)}
+            </select>
+          </Field>
+          {jam.status !== 'archived' && <div className="button-row">
+            <Button size="small" onClick={() => setDialog({ type: 'edit', jam })}><Pencil /> Edit Week</Button>
+            <Button size="small" onClick={() => setDialog({ type: 'archive', jam })}><Archive /> Archive Week</Button>
+          </div>}
+        </div>
+        <Standings games={projects} votes={votes} />
+        {projects.length ? <div className="ratings-list">{projects.map((game) => <RatingCard key={voter + ':' + game.id} game={game} voterId={voter} selected={game.id === gameId} />)}</div>
+          : <EmptyState icon={<Star />} title="No games to rate yet">Entries appear here as builds are published.</EmptyState>}
+      </> : <EmptyState icon={<Star />} title="No weeks to vote on" action={<Button variant="primary" onClick={() => setDialog({ type: 'create' })}><CalendarPlus /> Start Week #1</Button>} />}
+    </div> : <ThemeBallot voterId={voter} startWeek={(theme) => setDialog({ type: 'create', theme })} />}
+    {dialog?.type === 'create' && <WeekForm theme={dialog.theme} close={close} onCreated={onWeekStarted} />}
+    {dialog?.type === 'edit' && <WeekForm jam={dialog.jam} close={close} />}
+    {dialog?.type === 'archive' && <ArchiveWeekModal jam={dialog.jam} close={close} />}
+  </>;
+}

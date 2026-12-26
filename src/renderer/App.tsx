@@ -1,28 +1,28 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
-  Activity, Archive, CalendarDays, Columns2, Download, FolderGit2, Gamepad2, LayoutDashboard,
-  LibraryBig, LoaderCircle, Minus, RefreshCw, Settings, Square, X,
+  Activity, Archive, CalendarDays, Download, FolderGit2, Gamepad2,
+  LibraryBig, LoaderCircle, Minus, RefreshCw, Settings, Square, Star, X,
 } from 'lucide-react';
 import { AppProvider, useApp, useSnapshot } from './state/AppContext';
 import { dateLabel } from './state/presentation';
 import { TransferProgress } from './components/Games';
+import { DeployGameModal } from './components/DeployGameModal';
 import { Button, EmptyState, ErrorBanner, StatusPill, Toast } from './components/ui';
 import { DashboardView } from './views/DashboardView';
 import { WorkspacesView } from './views/WorkspacesView';
 import { LibraryView } from './views/LibraryView';
-import { JamManagerView } from './views/JamManagerView';
+import { VotingView } from './views/VotingView';
 import { SettingsView } from './views/SettingsView';
 import './styles/index.css';
 
 const navigation = [
-  { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { key: 'workspaces', label: 'Workspaces', icon: FolderGit2 },
-  { key: 'library', label: 'Game Library', icon: LibraryBig },
-  { key: 'jams', label: 'Jam Manager', icon: CalendarDays },
+  { key: 'dashboard', label: 'This Week', icon: CalendarDays },
+  { key: 'library', label: 'Library', icon: LibraryBig },
+  { key: 'voting', label: 'Voting', icon: Star },
   { key: 'settings', label: 'Settings', icon: Settings },
 ] as const;
 
-type Route = { view: typeof navigation[number]['key']; gameId?: string; jamId?: string; request?: number };
+type Route = { view: typeof navigation[number]['key'] | 'workspaces'; gameId?: string; jamId?: string; themeBallot?: boolean; request?: number };
 
 function Emblem() {
   return <svg viewBox="0 0 30 30" width="25" height="25" fill="none" aria-hidden="true">
@@ -36,18 +36,18 @@ function Titlebar({ openSettings }: { openSettings: () => void }) {
   const auth = data?.auth;
   const sync = data?.syncStatus;
   const syncing = pending.has('sync') || sync?.state === 'syncing';
-  const demo = auth?.mode === 'demo' || Boolean(data?.settings.demoModeEnabled);
+  const connected = auth?.mode === 'github' && auth.authenticated;
   const lastSynced = sync?.lastSyncedAt ? dateLabel(sync.lastSyncedAt, true) : 'Never';
   return <header className="titlebar">
     <div className="brand"><Emblem /><span>Friday<span className="brand-accent"> Builds</span></span></div>
     <div className="titlebar-actions">
       {data && <>
-        <button className="titlebar-sync" type="button" onClick={() => void actions.sync()} disabled={syncing} aria-label="Sync now" title={sync?.error ?? ('Last synced: ' + lastSynced)}>
+        {connected && data.settings.configRepo && <button className="titlebar-sync" type="button" onClick={() => void actions.sync()} disabled={syncing} aria-label="Sync now" title={sync?.error ?? ('Last synced: ' + lastSynced)}>
           <RefreshCw size={14} className={syncing ? 'spin' : ''} />
           <span>{syncing ? 'Syncing…' : sync?.state === 'error' ? 'Sync failed' : sync?.lastSyncedAt ? 'Synced ' + lastSynced : 'Sync now'}</span>
-        </button>
-        <button className="titlebar-account" type="button" onClick={openSettings} aria-label="Authentication settings">
-          <StatusPill tone={demo ? 'amber' : auth?.authenticated ? 'mint' : 'neutral'} dot>{demo ? 'Demo Mode' : auth?.user?.login ?? (auth?.authenticated ? 'GitHub connected' : 'Signed out')}</StatusPill>
+        </button>}
+        <button className="titlebar-account" type="button" onClick={openSettings} aria-label="GitHub connection settings">
+          <StatusPill tone={connected ? 'mint' : 'neutral'} dot>{connected ? auth.user?.login ?? 'GitHub connected' : 'Working locally'}</StatusPill>
         </button>
       </>}
       <div className="window-controls" aria-label="Window controls">
@@ -61,9 +61,9 @@ function Titlebar({ openSettings }: { openSettings: () => void }) {
 
 function ActivityWidget({ openGame }: { openGame: (gameId: string) => void }) {
   const { data, actions, pending } = useSnapshot();
+  if (!data.activeDownloads.length && !data.runningGames.length) return null;
   return <div className="activity-widget">
     <div className="activity-title"><Activity size={15} /><span>Local activity</span></div>
-    {!data.activeDownloads.length && !data.runningGames.length && <p>No active downloads or games</p>}
     {data.activeDownloads.map((progress) => <div className="activity-item" key={progress.taskId}>
       <button className="activity-game text-button" type="button" onClick={() => openGame(progress.gameId)}>
         <Download size={14} />{data.config.games.find((game) => game.id === progress.gameId)?.title ?? progress.gameId}
@@ -85,29 +85,44 @@ function ActivityWidget({ openGame }: { openGame: (gameId: string) => void }) {
 function Shell() {
   const app = useApp();
   const [route, setRoute] = useState<Route>({ view: 'dashboard' });
+  const [localOnly, setLocalOnly] = useState(false);
+  const [deployment, setDeployment] = useState<{ jamId: string; gameId?: string }>();
   const main = useRef<HTMLElement>(null);
-  const openGame = (gameId: string) => setRoute((previous) => ({ view: 'library', gameId, request: (previous.request ?? 0) + 1 }));
-  const workspace = (gameId: string) => setRoute({ view: 'workspaces', gameId });
-  useLayoutEffect(() => { main.current?.scrollTo(0, 0); }, [route.view]);
+  const navigate = (next: Route) => setRoute((previous) => ({ ...next, request: (previous.request ?? 0) + 1 }));
+  const openGame = (gameId: string) => navigate({ view: 'library', gameId });
+  const openWorkspace = (gameId: string) => navigate({ view: 'workspaces', gameId });
+  const openThisWeek = () => navigate({ view: 'dashboard' });
+  const openSettings = () => navigate({ view: 'settings' });
+  const openVoting = (jamId: string, gameId?: string) => navigate({ view: 'voting', jamId, gameId });
+  const openDeploy = (jamId: string, gameId?: string) => setDeployment({ jamId, gameId });
+  useLayoutEffect(() => { main.current?.scrollTo(0, 0); }, [route.request]);
 
   const pages = {
-    dashboard: <DashboardView openGame={openGame} openWorkspace={workspace} openJamManager={() => setRoute({ view: 'jams' })} openLibrary={(jamId) => setRoute({ view: 'library', jamId })} />,
-    workspaces: <WorkspacesView key={route.gameId ?? 'all'} gameId={route.gameId} openLibrary={openGame} />,
-    library: <LibraryView key={route.request ?? route.jamId ?? 'all'} gameId={route.gameId} jamId={route.jamId} openWorkspace={workspace} />,
-    jams: <JamManagerView />,
+    dashboard: <DashboardView openGame={openGame} openSettings={openSettings} openDeploy={openDeploy} openVoting={openVoting}
+      openThemeBallot={() => navigate({ view: 'voting', themeBallot: true })} openLibrary={(jamId) => navigate({ view: 'library', jamId })}
+      localOnly={localOnly} continueLocally={() => setLocalOnly(true)} />,
+    workspaces: <WorkspacesView key={route.request} gameId={route.gameId} openLibrary={openGame} openDeploy={openDeploy} openThisWeek={openThisWeek} />,
+    library: <LibraryView key={route.request} gameId={route.gameId} jamId={route.jamId} openWorkspace={openWorkspace} openDeploy={openDeploy} openVoting={openVoting} openThisWeek={openThisWeek} />,
+    voting: <VotingView key={route.request} initialWeek={route.jamId} gameId={route.gameId} themeBallot={route.themeBallot} onWeekStarted={openThisWeek} />,
     settings: <SettingsView />,
   };
   return <div className="app-shell">
-    <Titlebar openSettings={() => setRoute({ view: 'settings' })} />
+    <Titlebar openSettings={openSettings} />
     <aside className="sidebar">
       <div className="sidebar-top">
-        <div className="sidebar-heading"><Columns2 size={14} /><span>Launcher</span></div>
         <nav className="primary-nav" aria-label="Main navigation">
           {navigation.map(({ key, label, icon: Icon }) => <button
             type="button" key={key} className={route.view === key ? 'active' : undefined}
             aria-current={route.view === key ? 'page' : undefined}
-            onClick={() => setRoute({ view: key })}
+            onClick={() => navigate({ view: key })}
           ><Icon size={18} /><span>{label}</span></button>)}
+        </nav>
+        <nav className="primary-nav creator-nav" aria-label="Creator tools">
+          <div className="sidebar-heading">Creator Tools</div>
+          <button type="button" className={route.view === 'workspaces' ? 'active' : undefined}
+            aria-current={route.view === 'workspaces' ? 'page' : undefined} onClick={() => navigate({ view: 'workspaces' })}>
+            <FolderGit2 size={18} /><span>Workspaces</span>
+          </button>
         </nav>
       </div>
       <div className="sidebar-bottom">
@@ -123,6 +138,7 @@ function Shell() {
       </div>
     </main>
     <div className="toast-stack">{app.notices.map((notice) => <Toast key={notice.id} notice={notice} dismiss={app.dismiss} />)}</div>
+    {app.data && deployment && <DeployGameModal {...deployment} close={() => setDeployment(undefined)} />}
   </div>;
 }
 

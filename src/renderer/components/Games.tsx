@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowUpRight, FolderGit2, Play, Square, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpRight, Play, Square, Star, X } from 'lucide-react';
 import type { DownloadProgress, GameProject, InstallState } from '@shared/types/domain';
 import { formatBytes } from '@shared/utils/semver';
 import { useSnapshot } from '../state/AppContext';
@@ -59,14 +59,13 @@ export function TransferProgress({ progress, compact = false, showCancel = true 
 }
 
 export function GameCard({
-  game, open, workspace, library = false,
-}: { game: GameProject; open: () => void; workspace?: () => void; library?: boolean }) {
+  game, open, vote, library = false,
+}: { game: GameProject; open: () => void; vote?: () => void; library?: boolean }) {
   const { data } = useSnapshot();
   const developer = findDeveloper(data.config, game);
-  const jam = data.config.jams.find((item) => item.id === game.jamId);
   const version = game.latestRelease?.version ?? data.installedGames[game.id]?.version;
   return <article className="game-card">
-    <button type="button" className="game-cover" onClick={open} aria-label={'View ' + game.title + ' in Game Library'}>
+    <button type="button" className="game-cover" onClick={open} aria-label={'View ' + game.title}>
       <ArtworkVisual source={game.coverArtwork} seed={game.id} />
       <span className="cover-arrow"><ArrowUpRight size={17} /></span>
     </button>
@@ -75,15 +74,12 @@ export function GameCard({
         <h3><button type="button" className="text-button" onClick={open}>{game.title}</button></h3>
         {version && <span className="version-label">{versionLabel(version)}</span>}
       </div>
-      <p className="game-byline">{developer?.displayName ?? game.repoOwner}{game.engine && ' · ' + game.engine}</p>
-      {!library && game.tagline && <p className="game-tagline">{game.tagline}</p>}
-      <div className="game-card-meta">
-        <BuildStatus game={game} />
-        {library && jam && <span className="game-jam" title={jam.title}>{jam.title}</span>}
-      </div>
+      {developer && <p className="game-byline">{developer.displayName}</p>}
+      {game.tagline && <p className="game-tagline">{game.tagline}</p>}
+      <div className="game-card-meta"><BuildStatus game={game} /></div>
       {!library && <div className="game-card-actions">
         <GameAction game={game} compact />
-        {workspace && <Button size="small" variant="ghost" onClick={workspace}><FolderGit2 /> Workspace</Button>}
+        {vote && <Button size="small" variant="ghost" aria-label={'Vote on ' + game.title} onClick={vote}><Star /> Vote</Button>}
       </div>}
     </div>
   </article>;
