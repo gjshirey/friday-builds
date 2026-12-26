@@ -1,3 +1,4 @@
+import { openAsBlob } from 'node:fs';
 import { MANIFEST_FILENAME } from '@shared/constants/fixtures';
 import { releaseManifestSchema } from '@shared/schemas';
 import type {
@@ -6,6 +7,7 @@ import type {
   ConfigRepoRef,
   ReleaseAsset,
   ReleaseInfo,
+  ReleaseManifest,
 } from '@shared/types/domain';
 import { compareVersions, normalizeVersion } from '@shared/utils/semver';
 
@@ -116,6 +118,19 @@ interface GitHubRelease {
   assets: GitHubAsset[];
 }
 
+interface CreateReleaseParams {
+  tagName: string;
+  name: string;
+  body: string;
+  zipPath: string;
+  zipFileName: string;
+  manifest: ReleaseManifest;
+  manifestJson: string;
+  manifestFileName: string;
+}
+
+export const VERSIONED_RELEASE_TAG = /^(.+?)-v(\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?)$/i;
+
 export type ConfigFileResult =
   | { notModified: true; etag?: string }
   | { notModified: false; contentJson: string; sha: string; etag?: string };
@@ -222,6 +237,43 @@ export class GitHubClient {
     return releases.sort((a, b) => compareVersions(b.version, a.version) || b.publishedAt.localeCompare(a.publishedAt));
   }
 
+  async createReleaseWithAssets(owner: string, repo: string, params: CreateReleaseParams, token: string): Promise<ReleaseInfo> {
+    const repository = repoPath(owner, repo);
+    const zip = await openAsBlob(params.zipPath, { type: 'application/zip' });
+    const response = await this.request(`${repository}/releases`, token, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tag_name: params.tagName, name: params.name, body: params.body, draft: false, prerelease: false }),
+    });
+    const release = await this.json<GitHubRelease & { upload_url: string }>(response);
+    if (!Number.isSafeInteger(release?.id) || release.tag_name !== params.tagName) {
+      throw new GitHubApiError('GitHub did not return the created release.', response.status);
+    }
+    try {
+      const upload = new URL(release.upload_url?.replace(/\{\?name(?:,label)?\}$/, '') ?? '', API_ORIGIN);
+      if (!release.upload_url || upload.username || upload.password || upload.hash
+        || !['https://uploads.github.com', API_ORIGIN].includes(upload.origin)) {
+        throw new GitHubApiError('GitHub returned an invalid release upload URL.', response.status);
+      }
+      const buildAsset = await this.uploadAsset(upload, params.zipFileName, zip, token);
+      const manifestAsset = await this.uploadAsset(upload, params.manifestFileName,
+        new Blob([params.manifestJson], { type: 'application/json' }), token);
+      const mapped = await this.mapRelease(repository, { ...release, assets: [buildAsset, manifestAsset] }, token, params.manifest);
+      if (!mapped.buildAsset || !mapped.manifestAsset
+        || (params.manifest.sha256 && mapped.buildAsset.sha256?.toLowerCase() !== params.manifest.sha256)) {
+        throw new GitHubApiError('GitHub returned unexpected release assets or checksum.', response.status);
+      }
+      return mapped;
+    } catch (error) {
+      await this.deleteRelease(owner, repo, String(release.id), token).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async deleteRelease(owner: string, repo: string, releaseId: string, token: string): Promise<void> {
+    await this.request(`${repoPath(owner, repo)}/releases/${encodeURIComponent(releaseId)}`, token, { method: 'DELETE' });
+  }
+
   async getConfigFile(ref: ConfigRepoRef, token?: string, etag?: string): Promise<ConfigFileResult> {
     const query = new URLSearchParams({ ref: ref.branch });
     const headers = etag ? { 'If-None-Match': etag } : undefined;
@@ -254,26 +306,52 @@ export class GitHubClient {
     return { sha: data.content.sha };
   }
 
-  private async mapRelease(repository: string, release: GitHubRelease, token?: string): Promise<ReleaseInfo> {
+  private async uploadAsset(url: URL, name: string, body: Blob, token: string): Promise<GitHubAsset> {
+    const target = new URL(url);
+    target.searchParams.set('name', name);
+    let response: Response;
+    try {
+      response = await this.fetchImpl(target.href, {
+        method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(10 * 60_000),
+        headers: {
+          Authorization: `Bearer ${token}`, Accept: API_ACCEPT, 'X-GitHub-Api-Version': '2022-11-28',
+          'Content-Type': body.type, 'Content-Length': String(body.size),
+        },
+      });
+    } catch {
+      throw new GitHubApiError('Could not upload the release asset. Check your connection and try again.', 0);
+    }
+    if (!response.ok) throw await GitHubApiError.fromResponse(response);
+    const asset = await this.json<GitHubAsset>(response);
+    if (!Number.isSafeInteger(asset?.id) || asset.name !== name || asset.size !== body.size
+      || (asset.state && asset.state !== 'uploaded')) {
+      throw new GitHubApiError('GitHub did not confirm the uploaded release asset.', response.status);
+    }
+    return asset;
+  }
+
+  private async mapRelease(repository: string, release: GitHubRelease, token?: string, uploadedManifest?: ReleaseManifest): Promise<ReleaseInfo> {
     const assets = release.assets.filter((asset) => !asset.state || asset.state === 'uploaded');
     const zip = assets.reduce<GitHubAsset | null>(
       (best, asset) => zipScore(asset) > (best ? zipScore(best) : 0) ? asset : best,
       null,
     );
-    const standaloneManifest = assets.find((asset) => asset.name.toLowerCase() === MANIFEST_FILENAME);
+    const packagedManifest = zip?.name.replace(/-win64(-v\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?)\.zip$/i, '$1.manifest.json');
+    const standaloneManifest = assets.find((asset) => asset !== zip && asset.name === packagedManifest)
+      ?? assets.find((asset) => asset.name.toLowerCase() === MANIFEST_FILENAME);
     const toReleaseAsset = (asset: GitHubAsset) => mapAsset(
       asset,
       token ? `${API_ORIGIN}${assetPath(repository, asset)}` : asset.browser_download_url,
     );
     const buildAsset = zip ? toReleaseAsset(zip) : null;
     const manifestAsset = standaloneManifest ? toReleaseAsset(standaloneManifest) : null;
-    const manifest = standaloneManifest ? await this.loadManifest(repository, standaloneManifest, token) : null;
+    const manifest = uploadedManifest ?? (standaloneManifest ? await this.loadManifest(repository, standaloneManifest, token) : null);
     if (buildAsset && !buildAsset.sha256 && manifest?.sha256) buildAsset.sha256 = manifest.sha256;
 
     return {
       id: String(release.id),
       tagName: release.tag_name,
-      version: normalizeVersion(release.tag_name) || release.tag_name,
+      version: uploadedManifest?.version ?? VERSIONED_RELEASE_TAG.exec(release.tag_name)?.[2] ?? normalizeVersion(release.tag_name),
       name: release.name ?? release.tag_name,
       body: release.body ?? '',
       publishedAt: release.published_at ?? release.created_at,

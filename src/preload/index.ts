@@ -16,6 +16,7 @@ const api: FridayBuildsApi = {
     openExternal: (url) => ipcRenderer.invoke(channels.APP_OPEN_EXTERNAL, url),
     openPath: (localPath) => ipcRenderer.invoke(channels.APP_OPEN_PATH, localPath),
     selectFolder: (title) => ipcRenderer.invoke(channels.APP_SELECT_FOLDER, title),
+    selectZipFile: (title) => ipcRenderer.invoke(channels.APP_SELECT_ZIP_FILE, title),
   },
   auth: {
     getSession: () => ipcRenderer.invoke(channels.AUTH_GET_SESSION),
@@ -46,6 +47,16 @@ const api: FridayBuildsApi = {
     stopGame: (gameId) => ipcRenderer.invoke(channels.LIBRARY_STOP_GAME, gameId),
     uninstallGame: (gameId) => ipcRenderer.invoke(channels.LIBRARY_UNINSTALL_GAME, gameId),
     openInstallFolder: (gameId) => ipcRenderer.invoke(channels.LIBRARY_OPEN_INSTALL_FOLDER, gameId),
+  },
+  voting: {
+    castGameVote: (input) => ipcRenderer.invoke(channels.VOTING_CAST_GAME_VOTE, input),
+    suggestTheme: (input) => ipcRenderer.invoke(channels.VOTING_SUGGEST_THEME, input),
+    toggleThemeVote: (id) => ipcRenderer.invoke(channels.VOTING_TOGGLE_THEME_VOTE, id),
+    removeThemeNomination: (id) => ipcRenderer.invoke(channels.VOTING_REMOVE_THEME_NOMINATION, id),
+  },
+  deploy: {
+    inspectSource: (sourcePath) => ipcRenderer.invoke(channels.DEPLOY_INSPECT_SOURCE, sourcePath),
+    publishBuild: (input) => ipcRenderer.invoke(channels.DEPLOY_PUBLISH_BUILD, input),
   },
   settings: {
     get: () => ipcRenderer.invoke(channels.SETTINGS_GET),

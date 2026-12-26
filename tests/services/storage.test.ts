@@ -34,7 +34,7 @@ describe('SettingsStore', () => {
     const dataDir = join(root, 'nested', 'user-data');
     const installDir = join(root, 'games');
     const settings = new SettingsStore(dataDir, installDir);
-    expect(await settings.get()).toMatchObject({ installRootDir: installDir, syncIntervalMinutes: 15, demoModeEnabled: true });
+    expect(await settings.get()).toMatchObject({ installRootDir: installDir, syncIntervalMinutes: 15, demoModeEnabled: false });
     await Promise.all([
       settings.update({ syncIntervalMinutes: 30 }),
       settings.setLocalProjectFolder('signal-drift', join(root, 'drift')),

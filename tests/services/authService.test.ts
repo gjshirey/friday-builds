@@ -47,7 +47,7 @@ describe('AuthService', () => {
   it('validates and remembers a PAT via the secret store and persists only its profile', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(Response.json(profile, { headers: { 'x-oauth-scopes': 'repo, read:user' } }));
     const { auth, settings, secrets, github } = setup(fetchImpl);
-    expect(await auth.getSession()).toMatchObject({ mode: 'demo', authenticated: false });
+    expect(await auth.getSession()).toMatchObject({ mode: 'github', authenticated: false });
     const session = await auth.signInWithPat(`  ${pat}  `);
     expect(session).toMatchObject({ user: profile, mode: 'github', authenticated: true, scopes: ['repo', 'read:user'], storageBackend: 'memory' });
     expect(JSON.stringify(session)).not.toContain(pat);
@@ -70,7 +70,7 @@ describe('AuthService', () => {
     await expect(auth.signInWithPat(' ')).rejects.toThrow('Enter a valid');
     await expect(auth.signInWithPat(pat)).rejects.toThrow('GitHub rejected the credentials');
     expect(await secrets.getSecret('github_access_token')).toBeNull();
-    expect(await auth.getSession()).toMatchObject({ mode: 'demo', authenticated: false });
+    expect(await auth.getSession()).toMatchObject({ mode: 'github', authenticated: false });
     expect(await readdir(root)).toEqual([]);
   });
 

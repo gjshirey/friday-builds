@@ -4,7 +4,7 @@ import { rename, rm, stat } from 'node:fs/promises';
 import { Readable, Transform } from 'node:stream';
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { pipeline } from 'node:stream/promises';
-import { FIXTURE_PROTOCOL } from '@shared/constants/fixtures';
+import { FIXTURE_PROTOCOL, LOCAL_BUILD_PROTOCOL } from '@shared/constants/fixtures';
 import type { DownloadProgress } from '@shared/types/domain';
 import { isSafePathComponent, resolveExistingWithin } from './installPaths';
 
@@ -56,7 +56,7 @@ async function openHttp(input: string, headers: Headers, signal?: AbortSignal) {
 }
 
 export class DownloadManager {
-  constructor(private readonly fixturesDir: string) {}
+  constructor(private readonly fixturesDir: string, private readonly localBuildsDir?: string) {}
 
   async download(options: DownloadOptions) {
     const { url, destination, expectedSha256, signal, onProgress, onVerifying } = options;
@@ -65,9 +65,7 @@ export class DownloadManager {
     let bytesReceived = 0;
     try {
       signal?.throwIfAborted();
-      const { stream, totalBytes } = url.startsWith(FIXTURE_PROTOCOL)
-        ? await this.openFixture(url.slice(FIXTURE_PROTOCOL.length))
-        : await openHttp(url, new Headers(options.headers), signal);
+      const { stream, totalBytes } = await this.openSource(url, new Headers(options.headers), signal);
       const startedAt = performance.now();
       let lastReportAt = startedAt;
       const report = (complete = false) => {
@@ -103,13 +101,24 @@ export class DownloadManager {
     }
   }
 
-  private async openFixture(filename: string) {
-    if (!isSafePathComponent(filename) || !/^[\w.-]+$/.test(filename)) {
-      throw new Error('Fixture URL must specify a single local filename');
+  private openSource(url: string, headers: Headers, signal?: AbortSignal) {
+    if (url.startsWith(FIXTURE_PROTOCOL)) {
+      return this.openLocalFile(this.fixturesDir, url.slice(FIXTURE_PROTOCOL.length), 'Fixture');
     }
-    const file = await resolveExistingWithin(this.fixturesDir, filename);
+    if (url.startsWith(LOCAL_BUILD_PROTOCOL)) {
+      if (!this.localBuildsDir) throw new Error('Local build storage is unavailable');
+      return this.openLocalFile(this.localBuildsDir, url.slice(LOCAL_BUILD_PROTOCOL.length), 'Local build');
+    }
+    return openHttp(url, headers, signal);
+  }
+
+  private async openLocalFile(directory: string, filename: string, label: string) {
+    if (!isSafePathComponent(filename) || !/^[\w.-]+$/.test(filename)) {
+      throw new Error(`${label} URL must specify a single local filename`);
+    }
+    const file = await resolveExistingWithin(directory, filename);
     const info = await stat(file);
-    if (!info.isFile()) throw new Error('Fixture is not a file');
+    if (!info.isFile()) throw new Error(`${label} is not a file`);
     return { stream: createReadStream(file), totalBytes: info.size };
   }
 }

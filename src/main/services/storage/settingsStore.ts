@@ -14,6 +14,7 @@ export class SettingsStore implements ISettingsStore {
     this.defaults = appSettingsSchema.parse({
       installRootDir: defaultInstallRootDir,
       configRepo: null,
+      demoModeEnabled: false,
     });
   }
 

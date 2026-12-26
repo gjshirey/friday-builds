@@ -8,6 +8,7 @@ import { createCoreServices } from '@main/services';
 import { AuthService } from '@main/services/github/authService';
 import { GitHubClient } from '@main/services/github/githubClient';
 import { JamService } from '@main/services/jam/jamService';
+import { createSampleJamData, createSampleV11Release } from '@main/services/jam/sampleJamData';
 import { MemorySecretStore } from '@main/services/storage/memorySecretStore';
 import { MetadataCacheStore } from '@main/services/storage/metadataCacheStore';
 import { SettingsStore } from '@main/services/storage/settingsStore';
@@ -69,26 +70,18 @@ async function fixtureArchive(gameId: string, version: string, zipName: string, 
   return { size: archive.length, sha256 };
 }
 
-describe('JamService demo mode', () => {
-  it('seeds both jams, manages the lifecycle and keeps archived games and local folders across reload', async () => {
-    const { jamService: jam, settingsStore } = core();
+describe('JamService local mode', () => {
+  it('starts empty with and without demo mode, then retains archived games and local folders across reload', async () => {
+    const { jamService: jam, settingsStore, authService } = core();
     const changed = vi.fn();
     const stop = jam.onConfigUpdated(changed);
-    const seed = await jam.getConfig();
-    expect(seed.activeJamId).toBe('jam-12');
-    expect(seed.jams).toEqual([
-      expect.objectContaining({ number: 12, title: 'Signal Horizon', theme: 'Lost Transmissions', status: 'active' }),
-      expect.objectContaining({ number: 11, title: 'Clockwork Echoes', theme: 'One Minute Loop', status: 'archived' }),
-    ]);
-    expect(seed.games.map((game) => game.id)).toEqual(['signal-drift', 'ember-courier', 'rust-orbit', 'glass-harbor']);
-    expect(await jam.discoverRepo('alexchen-dev', 'signal-drift')).toMatchObject({
-      exists: true, latestRelease: { tagName: 'v1.0.0' }, recentCommits: expect.arrayContaining([expect.objectContaining({ author: 'Alex Chen' })]),
-    });
+    expect((await settingsStore.get()).demoModeEnabled).toBe(false);
+    const cleanSlate = { activeJamId: null, developers: [], jams: [], games: [], votes: [], themeNominations: [] };
+    expect(await jam.getConfig()).toMatchObject(cleanSlate);
+    await authService.enableDemoMode();
+    expect(await jam.getConfig()).toMatchObject(cleanSlate);
     expect(await jam.discoverRepo('unknown', 'project')).toMatchObject({ exists: false });
     await settingsStore.update({ demoModeEnabled: false });
-    expect(await jam.discoverRepo('mayapatel-dev', 'ember-courier')).toMatchObject({
-      exists: true, latestRelease: { version: '1.0.0' },
-    });
 
     const created = await jam.createJam(jamInput);
     const id = created.activeJamId;
@@ -103,23 +96,16 @@ describe('JamService demo mode', () => {
     await jam.updateGame({ gameId: 'fare-dodger', status: 'playable', tags: ['Puzzle'] });
     await jam.addDevlog({ gameId: 'fare-dodger', authorId: 'dan', title: 'First run', body: 'The ticket scanner now works.' });
     await settingsStore.setLocalProjectFolder('fare-dodger', join(root, 'fare-project'));
-    await jam.publishSampleUpdate('signal-drift');
-    await jam.publishSampleUpdate('signal-drift');
+    expect(await jam.discoverRepo('dan-dev', 'fare-dodger')).toMatchObject({ exists: true, latestRelease: null });
     const archived = await jam.archiveJam(id);
     expect(archived.activeJamId).toBeNull();
     expect(archived.jams.find((entry) => entry.id === id)).toMatchObject({
       archivedAt: expect.any(String), description: 'One night at the bus stop.',
       status: 'archived', gameIds: ['fare-dodger', 'platform-seven'],
     });
-    expect(archived.games.map((game) => game.id)).toEqual([
-      'signal-drift', 'ember-courier', 'rust-orbit', 'glass-harbor', 'fare-dodger', 'platform-seven',
-    ]);
+    expect(archived.games.map((game) => game.id)).toEqual(['fare-dodger', 'platform-seven']);
     expect(archived.games.find((game) => game.id === 'fare-dodger')).toMatchObject({
       status: 'playable', tags: ['Puzzle'], localFolderPath: join(root, 'fare-project'), devlogs: [{ title: 'First run' }],
-    });
-    expect(archived.games.find((game) => game.id === 'signal-drift')).toMatchObject({
-      latestRelease: { tagName: 'v1.1.0', buildAsset: { downloadUrl: 'fixture://signal-drift-win64-v1.1.0.zip' } },
-      releases: [{ tagName: 'v1.1.0' }, { tagName: 'v1.0.0' }],
     });
     expect(changed).toHaveBeenLastCalledWith(archived);
     stop();
@@ -133,17 +119,14 @@ describe('JamService demo mode', () => {
     })).rejects.toThrow('Choose an active or upcoming jam');
   });
 
-  it('enriches both sample archives and a published update from real fixture bytes', async () => {
-    // The demo can start before generated fixtures exist and refresh them on the next launch.
-    const initial = core();
-    expect((await initial.jamService.getConfig()).games[0].latestRelease?.buildAsset?.size).toBe(0);
+  it('reads fixture metadata for explicitly created sample configurations and legacy updates', async () => {
     const [drift, ember, update] = await Promise.all([
       fixtureArchive('signal-drift', '1.0.0', fixtures.SIGNAL_DRIFT_V1_ZIP, fixtures.SIGNAL_DRIFT_V1_MANIFEST),
       fixtureArchive('ember-courier', '1.0.0', fixtures.EMBER_COURIER_V1_ZIP, fixtures.EMBER_COURIER_V1_MANIFEST),
       fixtureArchive('signal-drift', '1.1.0', fixtures.SIGNAL_DRIFT_V1_1_ZIP, fixtures.SIGNAL_DRIFT_V1_1_MANIFEST),
     ]);
-    const { jamService } = core();
-    const { games } = await jamService.getConfig();
+    const sample = jamConfigDocumentSchema.parse(await createSampleJamData(fixturesDir));
+    const { games } = sample;
     expect(games[0].latestRelease).toMatchObject({
       buildAsset: drift, manifestAsset: { downloadUrl: 'fixture://signal-drift-v1.0.0.manifest.json' },
       manifest: { executable: 'bin/sample.exe', sha256: drift.sha256 },
@@ -152,10 +135,37 @@ describe('JamService demo mode', () => {
       buildAsset: ember, manifestAsset: { downloadUrl: 'fixture://ember-courier-v1.0.0.manifest.json' },
       manifest: { sha256: ember.sha256 },
     });
+    expect(await createSampleV11Release('signal-drift', fixturesDir)).toMatchObject({ buildAsset: update });
+    const { jamService } = core();
+    await new MetadataCacheStore(userDataDir).saveDemo(sample, { state: 'success', lastSyncedAt: null, source: 'demo' });
     await jamService.publishSampleUpdate('signal-drift');
     expect((await jamService.refreshGameActivity('signal-drift')).latestRelease).toMatchObject({
       version: '1.1.0', buildAsset: update, manifest: { sha256: update.sha256 },
     });
+  });
+
+  it('validates, upserts and persists four-category votes and theme nominations', async () => {
+    const { jamService: jam } = core();
+    const { activeJamId: jamId } = await jam.createJam(jamInput);
+    await jam.registerGame({ jamId: jamId!, title: 'After Hours', developerId: 'dan', tagline: '', description: '',
+      repoOwner: 'dan-dev', repoName: 'after-hours', engine: 'Godot' });
+    const vote = { jamId: jamId!, gameId: 'after-hours', scores: { overall: 4, theme: 5, fun: 4, art: 3 } };
+    await expect(jam.castGameVote({ ...vote, scores: { ...vote.scores, art: 6 } })).rejects.toThrow();
+    await expect(jam.castGameVote({ ...vote, gameId: 'missing' })).rejects.toThrow('Game not found');
+    await jam.castGameVote(vote);
+    await jam.castGameVote({ ...vote, scores: { ...vote.scores, art: 5 }, comment: 'New artwork looks great.' });
+    const reopened = core().jamService;
+    expect((await reopened.getConfig()).votes).toEqual([expect.objectContaining({
+      voterId: 'local-player', voterName: 'Local Player', comment: 'New artwork looks great.',
+      scores: { overall: 4, theme: 5, fun: 4, art: 5 }, updatedAt: expect.any(String),
+    })]);
+    const { themeNominations: [nomination] } = await reopened.suggestTheme({ title: 'Echo Valley', pitch: 'Play with echoes.' });
+    expect(nomination).toMatchObject({ pitch: 'Play with echoes.', proposedBy: 'Local Player', voterIds: ['local-player'] });
+    expect((await reopened.toggleThemeVote(nomination.id)).themeNominations[0].voterIds).toEqual([]);
+    expect((await reopened.toggleThemeVote(nomination.id)).themeNominations[0].voterIds).toEqual(['local-player']);
+    expect((await core().jamService.getConfig()).themeNominations).toEqual([nomination]);
+    expect((await reopened.removeThemeNomination(nomination.id)).themeNominations).toEqual([]);
+    expect((await core().jamService.getConfig()).themeNominations).toEqual([]);
   });
 });
 
@@ -166,9 +176,22 @@ function githubHarness(initial: JamConfigDocument | null) {
   let conflict = false;
   const sentEtags: (string | null)[] = [];
   const writtenShas: (string | undefined)[] = [];
+  const posts: Array<{ repository: string; tag_name: string; name: string; body: string; draft: boolean; prerelease: boolean }> = [];
+  const uploads: Array<{ name: string; bytes: Buffer; content_type: string; id: number; releaseId: number }> = [];
   const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
     if (offline) throw new Error('Network offline');
-    const { pathname } = new URL(String(input));
+    const { pathname, hostname, searchParams } = new URL(String(input));
+    if (hostname === 'uploads.github.com') {
+      const headers = new Headers(init?.headers);
+      expect(init?.method).toBe('POST');
+      expect(init?.redirect).toBe('error');
+      expect(headers.get('authorization')).toBe(`Bearer ${pat}`);
+      const bytes = Buffer.from(await (init?.body as Blob).arrayBuffer());
+      const uploaded = { name: searchParams.get('name')!, bytes, content_type: headers.get('content-type')!,
+        id: 1000 + uploads.length, releaseId: Number(pathname.split('/').at(-2)) };
+      uploads.push(uploaded);
+      return Response.json({ ...uploaded, bytes: undefined, size: bytes.length, state: 'uploaded' }, { status: 201 });
+    }
     if (pathname === '/user') {
       const token = new Headers(init?.headers).get('Authorization');
       return Response.json({ login: token === `Bearer ${pat}` ? 'jamming-user' : 'other-user', name: 'Jammer' });
@@ -196,6 +219,29 @@ function githubHarness(initial: JamConfigDocument | null) {
         commit: { message: 'Add night bus', author: { name: 'Dan', date: '2026-06-06T12:00:00.000Z' } },
       }]);
     }
+    if (pathname.endsWith('/releases') && init?.method === 'POST') {
+      expect(new Headers(init.headers).get('authorization')).toBe(`Bearer ${pat}`);
+      const payload = JSON.parse(String(init.body)) as Omit<(typeof posts)[number], 'repository'>;
+      const repository = pathname.slice(0, -'/releases'.length);
+      const id = 100 + posts.length;
+      posts.push({ ...payload, repository });
+      return Response.json({
+        ...payload, id, assets: [], published_at: '2026-06-06T12:00:00.000Z',
+        html_url: `https://github.com${repository.slice('/repos'.length)}/releases/tag/${payload.tag_name}`,
+        upload_url: `https://uploads.github.com${repository}/releases/${id}/assets{?name,label}`,
+      }, { status: 201 });
+    }
+    if (pathname === '/repos/jam-team/config/releases') {
+      return Response.json(posts.flatMap(({ repository, ...release }, index) => repository === '/repos/jam-team/config' ? [{
+        ...release, id: 100 + index, published_at: '2026-06-06T12:00:00.000Z', html_url: 'https://github.com/jam-team/config/releases',
+        assets: uploads.filter(({ releaseId }) => releaseId === 100 + index).map(({ bytes, ...asset }) => ({ ...asset, size: bytes.length })),
+      }] : []));
+    }
+    if (pathname.includes('/releases/assets/')) {
+      const id = Number(pathname.split('/').at(-1));
+      const asset = uploads.find((item) => item.id === id);
+      return asset ? new Response(new Uint8Array(asset.bytes)) : Response.json({}, { status: 404 });
+    }
     if (pathname.endsWith('/releases')) {
       return Response.json([{
         id: 10, tag_name: 'v1.0.0', name: 'Playable', body: '', published_at: '2026-06-06T12:00:00.000Z',
@@ -214,7 +260,7 @@ function githubHarness(initial: JamConfigDocument | null) {
     const settings = new SettingsStore(userDataDir, installDir);
     const github = new GitHubClient(fetchImpl);
     const auth = new AuthService(userDataDir, settings, secrets, github, fetchImpl);
-    const jam = new JamService(settings, auth, github, new MetadataCacheStore(userDataDir), fixturesDir);
+    const jam = new JamService(settings, auth, github, new MetadataCacheStore(userDataDir), fixturesDir, join(userDataDir, 'local-builds'));
     return { settings, auth, jam };
   };
   return {
@@ -222,6 +268,8 @@ function githubHarness(initial: JamConfigDocument | null) {
     fetchImpl,
     sentEtags,
     writtenShas,
+    posts,
+    uploads,
     getDocument: () => document,
     goOffline: () => { offline = true; },
     conflictNextWrite: () => { conflict = true; },
@@ -229,6 +277,48 @@ function githubHarness(initial: JamConfigDocument | null) {
 }
 
 describe('JamService GitHub sync', () => {
+  it('publishes a ZIP and checksum manifest to the shared repo and tracks each game through sync and voting', async () => {
+    const server = githubHarness(null);
+    const { settings, auth, jam } = server.services();
+    await settings.update({ configRepo: ref });
+    await auth.signInWithPat(pat);
+    const { activeJamId: jamId } = await jam.createJam({ ...jamInput, developers: [] });
+    const sourcePath = join(root, 'Game Export');
+    await mkdir(sourcePath);
+    await writeFile(join(sourcePath, 'index.html'), '<title>After Hours</title>');
+    const input = { jamId: jamId!, title: 'After Hours', version: 'v1.0.0', sourcePath, executableRelativePath: 'index.html' };
+    const deployed = await jam.deployGameBuild({ ...input, releaseNotes: 'First public build' });
+    expect(server.posts[0]).toEqual({ repository: '/repos/jam-team/config', tag_name: 'after-hours-v1.0.0',
+      name: 'After Hours v1.0.0', body: 'First public build', draft: false, prerelease: false });
+    const [zip, manifest] = server.uploads;
+    expect(zip).toMatchObject({ name: 'after-hours-win64-v1.0.0.zip', content_type: 'application/zip' });
+    expect(manifest).toMatchObject({ name: 'after-hours-v1.0.0.manifest.json', content_type: 'application/json' });
+    const checksum = createHash('sha256').update(zip.bytes).digest('hex');
+    expect(JSON.parse(manifest.bytes.toString())).toMatchObject({ version: '1.0.0', sha256: checksum, executable: 'LaunchGame.cmd' });
+    expect((await JSZip.loadAsync(zip.bytes)).file('LaunchGame.cmd')).not.toBeNull();
+    expect(deployed.release).toMatchObject({ version: '1.0.0', tagName: 'after-hours-v1.0.0', buildAsset: { size: zip.bytes.length, sha256: checksum } });
+    expect(server.getDocument()?.games[0]).toMatchObject({ status: 'playable', latestRelease: deployed.release });
+    expect(deployed.config.developers).toMatchObject([{ id: 'gh-jamming-user', displayName: 'Jammer' }]);
+
+    await jam.deployGameBuild({ ...input, title: 'Other Game', version: '2.0.0' });
+    const synced = await jam.syncAll(true);
+    expect(synced.config.games.map((game) => [game.id, game.latestRelease?.tagName, game.releases?.length])).toEqual([
+      ['after-hours', 'after-hours-v1.0.0', 1], ['other-game', 'other-game-v2.0.0', 1],
+    ]);
+
+    const scores = { overall: 4, theme: 5, fun: 4, art: 3 };
+    await jam.castGameVote({ jamId: jamId!, gameId: deployed.game.id, scores });
+    const nomination = (await jam.suggestTheme({ title: 'Echo Valley', pitch: '' })).themeNominations[0];
+    expect(server.getDocument()?.votes).toMatchObject([{ voterId: 'gh-jamming-user', voterName: 'Jammer', scores }]);
+    expect(nomination.voterIds).toEqual(['gh-jamming-user']);
+    await auth.signInWithPat('github_pat_other_test');
+    await jam.castGameVote({ jamId: jamId!, gameId: deployed.game.id, scores: { ...scores, art: 5 } });
+    const voted = await jam.toggleThemeVote(nomination.id);
+    expect(voted.votes.map(({ voterId }) => voterId)).toEqual(['gh-jamming-user', 'gh-other-user']);
+    expect(voted.themeNominations[0].voterIds).toEqual(['gh-jamming-user', 'gh-other-user']);
+    expect(server.getDocument()?.themeNominations).toEqual(voted.themeNominations);
+  });
+
   it('commits the lifecycle with Contents API revisions and enriches synced repository activity', async () => {
     const server = githubHarness(null);
     const { settings, auth, jam } = server.services();
@@ -277,7 +367,7 @@ describe('JamService GitHub sync', () => {
   });
 
   it('rejects conflicting edits and isolates private cache entries between accounts', async () => {
-    const config = await core().jamService.getConfig();
+    const config = await createSampleJamData(fixturesDir);
     const server = githubHarness(config);
     const { settings, auth, jam } = server.services();
     await settings.update({ configRepo: ref });
@@ -301,7 +391,7 @@ describe('JamService GitHub sync', () => {
   });
 
   it('returns the previous config when GitHub is offline and signs only GitHub HTTPS downloads', async () => {
-    const config = await core().jamService.getConfig();
+    const config = await createSampleJamData(fixturesDir);
     const server = githubHarness(config);
     const { settings, auth, jam } = server.services();
     await settings.update({ configRepo: ref });

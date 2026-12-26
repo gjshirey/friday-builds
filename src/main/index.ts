@@ -34,11 +34,13 @@ async function start() {
   };
 
   const defaultInstallRootDir = path.join(userDataDir, 'games');
-  await mkdir(defaultInstallRootDir, { recursive: true });
+  const localBuildsDir = path.join(userDataDir, 'local-builds');
+  await Promise.all([defaultInstallRootDir, localBuildsDir].map((directory) => mkdir(directory, { recursive: true })));
   const core = createCoreServices({
     userDataDir,
     defaultInstallRootDir,
     fixturesDir,
+    localBuildsDir,
     secretStore: new ElectronSecretStore(userDataDir),
   });
   const distribution = new BuildDistributionService({ ...core, fixturesDir });
@@ -47,6 +49,7 @@ async function start() {
 
   async function createWindow() {
     const launcher = new BrowserWindow({
+      icon: path.join(root, 'assets', 'icon.ico'),
       width: 1440,
       height: 900,
       minWidth: 840,
