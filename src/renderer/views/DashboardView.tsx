@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
-import { ArrowRight, ArrowUpRight, CalendarDays, Clock3, Code2, ExternalLink, Gamepad2, GitFork, Radio, Users } from 'lucide-react';
+﻿import { useEffect, useState } from 'react';
+import { Archive, ArrowRight, ArrowUpRight, CalendarPlus, Clock3, Github, Pencil, Plus, Radio, Star, Upload } from 'lucide-react';
 import type { Jam } from '@shared/types/domain';
 import { getCountdownParts } from '@shared/utils/semver';
 import { ArtworkVisual } from '../components/ArtworkVisual';
-import { DeveloperAvatar } from '../components/DeveloperAvatar';
 import { GameCard } from '../components/Games';
-import { Button, EmptyState, ErrorBanner, Modal, PageHeading, StatusPill } from '../components/ui';
+import { ArchiveWeekModal, WeekForm } from '../components/JamModals';
+import { Button, ErrorBanner, PageHeading, StatusPill } from '../components/ui';
 import { useSnapshot } from '../state/AppContext';
 import { dateLabel } from '../state/presentation';
 
@@ -16,9 +16,9 @@ function Countdown({ deadline }: { deadline: string }) {
     return () => window.clearInterval(timer);
   }, []);
   const parts = getCountdownParts(deadline, now);
-  if (parts.expired) return <span className="countdown-ended"><Clock3 size={15} /> Submissions closed</span>;
+  if (parts.expired) return <span className="countdown-ended"><Clock3 size={15} /> Deadline passed</span>;
   const units = [['Days', parts.days], ['Hours', parts.hours], ['Min', parts.minutes], ['Sec', parts.seconds]] as const;
-  return <div className="countdown" title={'Deadline: ' + dateLabel(deadline, true)}>
+  return <div className="countdown" title={'Deadline: ' + dateLabel(deadline, true)} role="timer">
     <span className="countdown-label"><Clock3 size={13} /> Submissions close in</span>
     <div className="countdown-units">
       {units.map(([unit, value]) => <span key={unit}><b>{String(value).padStart(2, '0')}</b><small>{unit}</small></span>)}
@@ -26,82 +26,112 @@ function Countdown({ deadline }: { deadline: string }) {
   </div>;
 }
 
-function JamHero({ jam, showRules }: { jam: Jam; showRules: () => void }) {
-  const { actions } = useSnapshot();
-  return <section className="jam-hero" aria-label="Featured jam">
+function JamHero({ jam, deploy, vote, edit, archive }: {
+  jam: Jam; deploy: () => void; vote: () => void; edit: () => void; archive: () => void;
+}) {
+  return <section className="jam-hero" aria-label="This week's theme">
     <ArtworkVisual source={jam.bannerArtwork} seed={jam.id} className="hero-art" />
     <div className="hero-overlay" />
-    <div className="hero-content">
-      <div className="hero-kicker"><Radio size={15} /><span>Jam {String(jam.number).padStart(2, '0')}</span><StatusPill tone="amber" dot>Live</StatusPill></div>
-      <h2>{jam.title}</h2>
-      <p className="hero-theme"><span>Theme</span> {jam.theme}</p>
-      {jam.description && <p className="hero-description">{jam.description}</p>}
-      {jam.recommendedEngines.length > 0 && <p className="hero-engines" title="Recommended engines">
-        <Code2 size={15} aria-hidden="true" /> {jam.recommendedEngines.join(' · ')}
-      </p>}
-      <div className="hero-actions">
-        <Button variant="primary" onClick={showRules}>Jam brief <ArrowRight /></Button>
-        {jam.starterRepoUrl && <Button className="hero-secondary" onClick={() => void actions.openExternal(jam.starterRepoUrl!)}><GitFork /> Starter repo <ArrowUpRight /></Button>}
+    <div className="weekly-hero-layout">
+      <div className="hero-content">
+        <div className="hero-kicker"><Radio size={15} /><span>This Week’s Theme</span><StatusPill tone="amber" dot>Week #{jam.number}</StatusPill></div>
+        <h2>{jam.theme}</h2>
+        {jam.title !== 'Week ' + jam.number && jam.title !== jam.theme && <p className="hero-theme">{jam.title}</p>}
+        {jam.description && <p className="hero-description">{jam.description}</p>}
+        {jam.rules.length > 0 && <details className="hero-rules">
+          <summary>Week rules</summary>
+          <ul className="bullet-list">{jam.rules.map((rule, index) => <li key={index}>{rule}</li>)}</ul>
+        </details>}
+        <div className="hero-actions">
+          <Button variant="primary" onClick={deploy}><Upload /> Deploy Your Game</Button>
+          <Button className="hero-secondary" onClick={vote}><Star /> Vote on Entries</Button>
+        </div>
+      </div>
+      <div className="hero-week-tools">
+        <Countdown deadline={jam.deadlineAt} />
+        <div className="button-row">
+          <Button size="small" className="hero-secondary" onClick={edit}><Pencil /> Edit Week</Button>
+          <Button size="small" className="hero-secondary" onClick={archive}><Archive /> Archive Week</Button>
+        </div>
       </div>
     </div>
-    <Countdown deadline={jam.deadlineAt} />
   </section>;
 }
 
-export function DashboardView({ openGame, openWorkspace, openJamManager, openLibrary }: {
-  openGame: (id: string) => void; openWorkspace: (id: string) => void; openJamManager: () => void; openLibrary: (jamId?: string) => void;
+export function DashboardView({ openGame, openLibrary, openVoting, openThemeBallot, openSettings, openDeploy, localOnly, continueLocally }: {
+  openGame: (id: string) => void;
+  openLibrary: (jamId: string) => void;
+  openVoting: (jamId: string, gameId?: string) => void;
+  openThemeBallot: () => void;
+  openSettings: () => void;
+  openDeploy: (jamId: string) => void;
+  localOnly: boolean;
+  continueLocally: () => void;
 }) {
   const { data, actions, pending } = useSnapshot();
-  const [rulesOpen, setRulesOpen] = useState(false);
-  const jam = data.config.jams.find((item) => item.id === data.config.activeJamId);
+  const [dialog, setDialog] = useState<'start' | 'edit' | 'archive'>();
+  const jam = data.config.jams.find((item) => item.id === data.config.activeJamId && item.status === 'active');
   const projects = data.config.games.filter((game) => game.jamId === jam?.id);
-  const archived = data.config.jams.filter((item) => item.status === 'archived')
-    .sort((first, second) => second.deadlineAt.localeCompare(first.deadlineAt));
+  const pastWeeks = data.config.jams.filter((item) => item.status === 'archived' || (jam && item.number < jam.number))
+    .sort((a, b) => b.number - a.number);
+  const weekNumber = Math.max(0, ...data.config.jams.map((week) => week.number)) + 1;
+  const connected = data.auth.authenticated && data.auth.mode === 'github';
+  const close = () => setDialog(undefined);
+
   return <>
-    <PageHeading title="Dashboard" description="The latest from your game jams." action={<Button variant="secondary" onClick={openJamManager}><CalendarDays /> Manage jams</Button>} />
+    <PageHeading title="This Week" />
+    {!connected && !localOnly && <section className="panel connect-banner" aria-label="GitHub connection">
+      <span className="connect-icon"><Github size={23} /></span>
+      <div className="connect-copy"><h2>Connect with GitHub</h2><p>Connect with GitHub to sync weekly themes, share builds, and vote with friends.</p></div>
+      <div className="button-row">
+        <Button variant="primary" onClick={openSettings}>Connect with GitHub <ArrowRight /></Button>
+        <Button variant="ghost" onClick={continueLocally}>Keep Working Locally</Button>
+      </div>
+    </section>}
     {data.syncStatus.state === 'error' && <ErrorBanner action={<Button size="small" busy={pending.has('sync')} onClick={() => void actions.sync()}>Retry sync</Button>}>
-      {data.syncStatus.error ?? 'The jam configuration could not sync.'}
+      {data.syncStatus.error ?? 'The shared jam repo could not sync.'}
     </ErrorBanner>}
-    {jam ? <JamHero jam={jam} showRules={() => setRulesOpen(true)} /> : <EmptyState icon={<Radio />} title="No active jam" action={<Button variant="primary" onClick={openJamManager}>Open Jam Manager</Button>} />}
-    {jam && <div className="dashboard-grid">
-      <section className="jam-games">
-        <div className="section-heading">
-          <div><h2>Jam games <span className="section-count">{projects.length}</span></h2><p>Projects from {jam.title}</p></div>
-          <Button size="small" variant="ghost" onClick={() => openLibrary(jam.id)}>View library <ArrowRight /></Button>
+    {jam ? <JamHero jam={jam} deploy={() => openDeploy(jam.id)} vote={() => openVoting(jam.id)} edit={() => setDialog('edit')} archive={() => setDialog('archive')} />
+      : <section className="jam-hero jam-hero--empty" aria-label="Start a week">
+        <ArtworkVisual seed="friday-builds-week" className="hero-art" />
+        <div className="hero-overlay" />
+        <div className="hero-content">
+          <div className="hero-kicker"><Radio size={15} /> This Week’s Theme</div>
+          <h2>Set the theme</h2>
+          <p className="hero-description">Pick a theme and deadline to open the week for game builds.</p>
+          <div className="hero-actions">
+            <Button variant="primary" onClick={() => setDialog('start')}><CalendarPlus /> Start Week #{weekNumber}</Button>
+            <Button className="hero-secondary" onClick={openThemeBallot}><Star /> View Theme Ballot</Button>
+          </div>
         </div>
-        {projects.length ? <div className="game-grid dashboard-cards">
-          {projects.map((game) => <GameCard key={game.id} game={game} open={() => openGame(game.id)} workspace={() => openWorkspace(game.id)} />)}
-        </div> : <EmptyState icon={<Gamepad2 />} title="No games registered" action={<Button onClick={openJamManager}>Register a game</Button>} />}
-      </section>
-      <aside className="panel roster">
-        <div className="section-heading"><div><h2><Users size={17} /> On the roster</h2><p>{jam.developers.length} participating {jam.developers.length === 1 ? 'developer' : 'developers'}</p></div></div>
-        {jam.developers.length ? <ul className="roster-list">
-          {jam.developers.map((developer) => <li key={developer.id}>
-            <DeveloperAvatar developer={developer} />
-            <div><strong>{developer.displayName}</strong><span>{developer.role ?? '@' + developer.githubUsername}</span></div>
-          </li>)}
-        </ul> : <p className="muted">No developers registered.</p>}
-      </aside>
-    </div>}
-    <section className="jam-history">
-      <div className="section-heading"><div><h2>Past jams</h2><p>Browse builds from the archive.</p></div></div>
-      {archived.length ? <div className="archive-grid">{archived.map((item) => {
-        const count = data.config.games.filter((game) => game.jamId === item.id).length;
-        return <button key={item.id} type="button" className="archive-card" onClick={() => openLibrary(item.id)}>
-          <ArtworkVisual source={item.bannerArtwork} seed={item.id} />
-          <span className="archive-info"><small>Jam {String(item.number).padStart(2, '0')} · {dateLabel(item.deadlineAt)}</small><strong>{item.title}</strong><span>{count} {count === 1 ? 'game' : 'games'}</span></span>
+      </section>}
+    {jam && <section className="week-entries">
+      <div className="section-heading">
+        <h2>This Week’s Entries <span className="section-count">{projects.length}</span></h2>
+        {projects.length > 0 && <Button size="small" variant="ghost" onClick={() => openLibrary(jam.id)}>View in Library <ArrowRight /></Button>}
+      </div>
+      <div className="game-grid library-cards">
+        {projects.map((game) => <GameCard key={game.id} game={game} open={() => openGame(game.id)} vote={() => openVoting(game.jamId, game.id)} />)}
+        <button type="button" className="deploy-card" onClick={() => openDeploy(jam.id)}>
+          <span className="deploy-card-icon"><Plus size={21} /></span>
+          <strong>Deploy a Game</strong>
+          <small>Choose a game folder or ZIP</small>
+        </button>
+      </div>
+    </section>}
+    {pastWeeks.length > 0 && <section className="jam-history">
+      <div className="section-heading"><h2>Past Weeks</h2></div>
+      <div className="archive-grid">{pastWeeks.map((week) => {
+        const count = data.config.games.filter((game) => game.jamId === week.id).length;
+        return <button key={week.id} type="button" className="archive-card" onClick={() => openLibrary(week.id)}>
+          <ArtworkVisual source={week.bannerArtwork} seed={week.id} />
+          <span className="archive-info"><small>Week #{week.number} · {dateLabel(week.deadlineAt)}</small><strong>{week.theme}</strong><span>{count} {count === 1 ? 'game' : 'games'}</span></span>
           <ArrowUpRight size={17} />
         </button>;
-      })}</div> : <p className="muted">Archived jams will appear here.</p>}
-    </section>
-    {rulesOpen && jam && <Modal title={jam.title + ' · Jam brief'} onClose={() => setRulesOpen(false)}>
-      <div className="stack">
-        <div><p className="muted">Theme</p><h3>{jam.theme}</h3><p>{jam.description}</p></div>
-        <div><h3>Rules</h3>{jam.rules.length ? <ul className="bullet-list">{jam.rules.map((rule, index) => <li key={index}>{rule}</li>)}</ul> : <p className="muted">No rules published.</p>}</div>
-        {jam.recommendedEngines.length > 0 && <div><h3><Code2 size={17} /> Recommended engines</h3><div className="inline-list">{jam.recommendedEngines.map((engine, index) => <StatusPill key={index}>{engine}</StatusPill>)}</div></div>}
-        <div><h3>Submission deadline</h3><p>{dateLabel(jam.deadlineAt, true)}</p></div>
-        {jam.starterRepoUrl && <Button onClick={() => void actions.openExternal(jam.starterRepoUrl!)}><ExternalLink /> Open starter repository</Button>}
-      </div>
-    </Modal>}
+      })}</div>
+    </section>}
+    {dialog === 'start' && <WeekForm close={close} />}
+    {dialog === 'edit' && jam && <WeekForm jam={jam} close={close} />}
+    {dialog === 'archive' && jam && <ArchiveWeekModal jam={jam} close={close} />}
   </>;
 }

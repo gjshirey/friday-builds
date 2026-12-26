@@ -1,7 +1,11 @@
 import type { FridayBuildsApi } from '@shared/ipc/channels';
-import type { DownloadProgress, GameProject, InstalledGame, Jam, JamConfigDocument, RunningGameSession, SyncStatus } from '@shared/types/domain';
-import { slugify } from '@shared/utils/semver';
-import { createPreviewData, demoSession, sampleRelease } from './preview-data';
+import { LOCAL_BUILD_PROTOCOL } from '@shared/constants/fixtures';
+import { castGameVoteInputSchema, createJamInputSchema, deployGameBuildInputSchema, suggestThemeInputSchema } from '@shared/schemas';
+import type { DownloadProgress, GameProject, InstalledGame, Jam, JamConfigDocument, ReleaseInfo, RunningGameSession, SyncStatus } from '@shared/types/domain';
+import { isNewerVersion, normalizeVersion, slugify } from '@shared/utils/semver';
+import { createPreviewData } from './preview-data';
+import { createPreviewSourcePicker } from './preview-source';
+import { voterIdFor } from '../state/presentation';
 
 function createEvent<T>() {
   const listeners = new Set<(value: T) => void>();
@@ -21,6 +25,7 @@ function createPreviewApi(): FridayBuildsApi {
   const sync = createEvent<SyncStatus>();
   const config = createEvent<JamConfigDocument>();
   const pending = new Map<string, () => void>();
+  const sources = createPreviewSourcePicker();
   const now = () => new Date().toISOString();
   const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
@@ -47,10 +52,10 @@ function createPreviewApi(): FridayBuildsApi {
     if (!['completed', 'failed', 'cancelled'].includes(progress.phase)) data.activeDownloads.push(progress);
     downloads.emit(progress);
   }
-  function setDemo(enabled: boolean) {
-    data.settings = { ...data.settings, demoModeEnabled: enabled };
-    data.auth = { ...demoSession, mode: enabled ? 'demo' : 'github' };
-    return data.auth;
+  function getNomination(id: string) {
+    const nomination = data.config.themeNominations.find((item) => item.id === id);
+    if (!nomination) throw new Error('This proposed theme is no longer available.');
+    return nomination;
   }
   function requireDesktop(feature: string): never {
     throw new Error(feature + ' is available in the Friday Builds desktop app.');
@@ -68,15 +73,16 @@ function createPreviewApi(): FridayBuildsApi {
         window.open(target.href, '_blank', 'noopener,noreferrer');
       },
       async openPath() { return { ok: false, error: 'Open local folders in the Friday Builds desktop app.' }; },
-      async selectFolder() { return requireDesktop('The folder picker'); },
+      selectFolder: () => sources.select('folder'),
+      selectZipFile: () => sources.select('zip'),
     },
     auth: {
       async getSession() { return data.auth; },
       async signInWithPat() { return requireDesktop('GitHub sign-in'); },
       async startDeviceFlow() { return requireDesktop('GitHub device sign-in'); },
       async pollDeviceFlow() { return requireDesktop('GitHub device sign-in'); },
-      async enableDemoMode() { return setDemo(true); },
-      async signOut() { return setDemo(false); },
+      async enableDemoMode() { throw new Error('Demo mode has been retired.'); },
+      async signOut() { return data.auth; },
     },
     jam: {
       async getConfig() { return data.config; },
@@ -84,11 +90,12 @@ function createPreviewApi(): FridayBuildsApi {
         data.syncStatus = { ...data.syncStatus, state: 'syncing' };
         sync.emit(data.syncStatus);
         await delay(350);
-        data.syncStatus = { state: 'success', source: data.settings.demoModeEnabled ? 'demo' : 'cache', lastSyncedAt: now() };
+        data.syncStatus = { state: 'success', source: 'cache', lastSyncedAt: now() };
         sync.emit(data.syncStatus);
         return { config: data.config, syncStatus: data.syncStatus };
       },
-      async createJam({ setAsActive, ...input }) {
+      async createJam(raw) {
+        const { setAsActive, ...input } = createJamInputSchema.parse(raw);
         const jam: Jam = {
           ...input, id: slugify(input.title) + '-' + crypto.randomUUID().slice(0, 8),
           number: Math.max(0, ...data.config.jams.map((item) => item.number)) + 1,
@@ -152,11 +159,93 @@ function createPreviewApi(): FridayBuildsApi {
           latestRelease: game?.latestRelease ?? null, recentCommits: game?.recentCommits ?? [],
         };
       },
-      async publishSampleUpdate(id) {
-        if (!data.settings.demoModeEnabled || id !== 'signal-drift') throw new Error('The sample update is available for Signal Drift in Demo Mode.');
-        const game = getGame(id);
-        const latestRelease = sampleRelease(id, '1.1.0');
-        return replaceGame({ ...game, latestRelease, releases: [latestRelease, ...(game.releases ?? []).filter((item) => item.tagName !== latestRelease.tagName)], updatedAt: now() });
+      async publishSampleUpdate() { throw new Error('Choose a game build to publish an update.'); },
+    },
+    voting: {
+      async castGameVote(raw) {
+        const input = castGameVoteInputSchema.parse(raw);
+        getJam(input.jamId);
+        if (getGame(input.gameId).jamId !== input.jamId) throw new Error('This game belongs to a different week.');
+        const voterId = voterIdFor(data.auth);
+        const votes = data.config.votes.filter((vote) => vote.gameId !== input.gameId || vote.voterId !== voterId);
+        votes.push({ ...input, voterId, voterName: data.auth.user?.name || 'Local player', updatedAt: now() });
+        return saveConfig({ ...data.config, votes });
+      },
+      async suggestTheme(raw) {
+        const input = suggestThemeInputSchema.parse({ title: raw.title.trim(), pitch: raw.pitch.trim() });
+        if (data.config.themeNominations.some((item) => item.title.toLowerCase() === input.title.toLowerCase())) {
+          throw new Error('This theme has already been proposed.');
+        }
+        const nomination = {
+          ...input, id: crypto.randomUUID(), proposedBy: voterIdFor(data.auth), voterIds: [], createdAt: now(),
+        };
+        return saveConfig({ ...data.config, themeNominations: [...data.config.themeNominations, nomination] });
+      },
+      async toggleThemeVote(id) {
+        const theme = getNomination(id);
+        const voter = voterIdFor(data.auth);
+        const voterIds = theme.voterIds.includes(voter) ? theme.voterIds.filter((item) => item !== voter) : [...theme.voterIds, voter];
+        return saveConfig({ ...data.config, themeNominations: data.config.themeNominations.map((item) => item.id === id ? { ...item, voterIds } : item) });
+      },
+      async removeThemeNomination(id) {
+        if (getNomination(id).proposedBy !== voterIdFor(data.auth)) throw new Error('Only the person who pitched the theme can remove it.');
+        return saveConfig({ ...data.config, themeNominations: data.config.themeNominations.filter((item) => item.id !== id) });
+      },
+    },
+    deploy: {
+      inspectSource: sources.inspect,
+      async publishBuild(raw) {
+        const input = deployGameBuildInputSchema.parse(raw);
+        const source = await sources.inspect(input.sourcePath);
+        if (!source.executables.some((entry) => entry.relativePath === input.executableRelativePath)) {
+          throw new Error('Choose a playable file from this build.');
+        }
+        const jam = getJam(input.jamId);
+        if (jam.status === 'archived') throw new Error('Choose an active or upcoming week to publish a build.');
+        const existing = input.existingGameId ? getGame(input.existingGameId) : undefined;
+        if (existing && existing.jamId !== jam.id) throw new Error('This game belongs to a different week.');
+        const version = normalizeVersion(input.version);
+        if (existing?.latestRelease && !isNewerVersion(version, existing.latestRelease.version)) {
+          throw new Error('Enter a version newer than the latest build.');
+        }
+        const slug = slugify(input.title);
+        const id = existing?.id ?? slug + '-' + crypto.randomUUID().slice(0, 8);
+        const tagName = 'v' + version;
+        const repoOwner = input.repoOwner ?? existing?.repoOwner ?? 'local';
+        const repoName = input.repoName ?? existing?.repoName ?? slug;
+        const engine = input.engine || existing?.engine || 'Other';
+        const timestamp = now();
+        const notes = input.releaseNotes ?? '';
+        const release: ReleaseInfo = {
+          id: id + '-' + tagName, tagName, version, name: input.title + ' ' + tagName,
+          body: notes, publishedAt: timestamp, htmlUrl: '', prerelease: version.includes('-'),
+          buildAsset: {
+            id: id + '-' + tagName, name: slug + '-' + tagName + '.zip', size: source.totalBytes,
+            downloadUrl: LOCAL_BUILD_PROTOCOL + id + '/' + tagName, contentType: 'application/zip',
+          },
+          manifestAsset: null,
+          manifest: {
+            schemaVersion: 1, gameId: id, name: input.title, version, executable: input.executableRelativePath,
+            platform: 'win32', engine, notes,
+          },
+        };
+        const game: GameProject = {
+          id, jamId: jam.id, slug, defaultBranch: 'main', screenshots: [], tags: [], devlogs: [],
+          createdAt: timestamp, developerId: input.developerId ?? 'local',
+          ...existing,
+          title: input.title, tagline: input.tagline ?? existing?.tagline ?? '',
+          description: input.description ?? existing?.description ?? '', engine, repoOwner, repoName,
+          repoUrl: repoOwner === 'local' ? LOCAL_BUILD_PROTOCOL + id : 'https://github.com/' + repoOwner + '/' + repoName,
+          status: 'released', updatedAt: timestamp, latestRelease: release,
+          releases: [release, ...(existing?.releases ?? (existing?.latestRelease ? [existing.latestRelease] : []))],
+        };
+        const next = saveConfig({
+          ...data.config,
+          games: existing ? data.config.games.map((item) => item.id === id ? game : item) : [...data.config.games, game],
+          jams: data.config.jams.map((item) => item.id === jam.id
+            ? { ...item, gameIds: item.gameIds.includes(id) ? item.gameIds : [...item.gameIds, id], updatedAt: timestamp } : item),
+        });
+        return { config: next, game, release };
       },
     },
     library: {
