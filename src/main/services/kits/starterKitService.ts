@@ -13,16 +13,33 @@ const TEXT_EXTENSIONS = new Set([
 
 export const STARTER_KITS: StarterKitInfo[] = [
   {
+    id: 'canvas2d-multiplayer',
+    name: '2D HTML5 Canvas + Full Menu & Lobby Kit',
+    engine: 'HTML5 Canvas 2D + Vite',
+    multiplayer: 'PeerJS Room Codes + Friday Builds Auto-Join',
+    difficulty: 'Fastest',
+    tagline: 'Complete 2D arcade kit with Title, Pause, Settings, Game Over, Web Audio SFX, and auto-join lobbies.',
+    description: 'The fastest all-around kit for 2D weekend games and AI-assisted building. Ships with a full menu template (Title, Pause, Volume/Shake Settings, Scoreboard), procedural Web Audio synth SFX, WASD + Dash loop, and automatic Friday Builds Live Lobby joining.',
+    features: [
+      'Full Menu Template: Title, Pause (Esc), Settings, Game Over & Scoreboard',
+      'Zero-asset procedural Web Audio SFX (click, dash, pickup, hit, win)',
+      'PeerJS 4-letter room codes + automatic Friday Builds Lobby Join',
+      'Pre-filled AGENT.md with this week’s theme, rules & deploy steps',
+    ],
+    includesAgentMd: true,
+    deployHint: 'Run npm install && npm run build, then deploy dist/ in Friday Builds.',
+  },
+  {
     id: 'threejs-multiplayer',
     name: 'Three.js 3D + WebRTC Room Codes',
     engine: 'Three.js + Vite',
-    multiplayer: 'PeerJS P2P (4-letter room codes, zero port-forwarding)',
+    multiplayer: 'PeerJS P2P + Friday Builds Auto-Join',
     difficulty: 'Fastest',
-    tagline: 'Instant 3D web game with drop-in room-code multiplayer and LLM-ready AGENT.md.',
-    description: 'Best for fast weekend jams and non-coders pairing with an AI assistant. Includes a 3D arena, WASD + jump controller, Solo mode, Host/Join room codes over WebRTC, and one-command Vite build into dist/ for Friday Builds.',
+    tagline: 'Instant 3D web game with drop-in room-code multiplayer, auto-join, and LLM-ready AGENT.md.',
+    description: 'Best for fast 3D weekend jams and non-coders pairing with an AI assistant. Includes a 3D arena, WASD + jump controller, Solo mode, Host/Join room codes over WebRTC, automatic Friday Builds Lobby Join, and one-command Vite build into dist/.',
     features: [
       '4-letter Room Code hosting (no port forwarding or servers)',
-      'Live player movement & custom event syncing',
+      'Automatic Host/Join when launched from Friday Builds Live Lobbies',
       'Solo fallback + clean HUD & pause menu',
       'Pre-filled AGENT.md with this week’s theme & deploy guide',
     ],

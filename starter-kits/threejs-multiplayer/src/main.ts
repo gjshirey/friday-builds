@@ -150,6 +150,25 @@ copyCodeBtn.addEventListener('click', () => {
   if (network.roomCode) void navigator.clipboard.writeText(network.roomCode);
 });
 
+// Auto-Host / Auto-Join when launched from a Friday Builds Live Lobby
+const launcherParams = new URLSearchParams(window.location.search);
+const launcherMode = launcherParams.get('mode');
+const launcherRoom = launcherParams.get('room');
+const launcherName = launcherParams.get('name');
+if (launcherName) playerNameInput.value = launcherName;
+if (launcherRoom) {
+  joinCodeInput.value = launcherRoom;
+  if (launcherMode === 'host') {
+    void network.hostRoom(playerNameInput.value.trim() || 'Host', launcherRoom)
+      .then(({ roomCode, localPlayer: player }) => enterGame(player, 'Hosting', roomCode))
+      .catch((err) => showError(err instanceof Error ? err.message : String(err)));
+  } else if (launcherMode === 'join') {
+    void network.joinRoom(launcherRoom, playerNameInput.value.trim() || 'Guest')
+      .then(({ roomCode, localPlayer: player }) => enterGame(player, 'Connected', roomCode))
+      .catch((err) => showError(err instanceof Error ? err.message : String(err)));
+  }
+}
+
 // --- Main Game Loop ---
 const clock = new THREE.Clock();
 let netTimer = 0;

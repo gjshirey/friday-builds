@@ -1,14 +1,15 @@
 import { stat } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
-import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron';
+import { app, dialog, ipcMain, nativeImage, shell, type BrowserWindow } from 'electron';
 import { z } from 'zod';
 import type { IBuildDistributionService, ILauncherUpdaterService, IStarterKitService } from '@shared/contracts/services';
 import { IPC_CHANNELS as channels } from '@shared/ipc/channels';
 import {
   addDevlogInputSchema, appSettingsSchema, castGameVoteInputSchema, createJamInputSchema, deployGameBuildInputSchema,
-  gameProjectSchema, jamSchema, registerGameInputSchema, scaffoldStarterKitInputSchema, suggestThemeInputSchema,
+  gameProjectSchema, hostLobbyInputSchema, jamSchema, registerGameInputSchema, scaffoldStarterKitInputSchema, suggestThemeInputSchema,
 } from '@shared/schemas';
-import type { AuthSession, PathActionResult } from '@shared/types/domain';
+import type { AuthSession, NetworkHints, PathActionResult, SelectedImageFile } from '@shared/types/domain';
 import { isSafeGameId } from '../services/distribution/installPaths';
 import type { CoreServices } from '../services';
 
@@ -53,6 +54,24 @@ async function authOperation<T>(operation: () => Promise<T>, failure: string): P
   } catch {
     throw new Error(failure);
   }
+}
+
+function detectNetworkHints(): NetworkHints {
+  const ifaces = os.networkInterfaces();
+  let lanIp: string | null = null;
+  let tailscaleIp: string | null = null;
+  for (const entries of Object.values(ifaces)) {
+    for (const entry of entries ?? []) {
+      if (entry.family !== 'IPv4' || entry.internal) continue;
+      const parts = entry.address.split('.').map(Number);
+      if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) {
+        tailscaleIp ??= entry.address;
+      } else if (!lanIp && (parts[0] === 192 || parts[0] === 10 || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31))) {
+        lanIp = entry.address;
+      }
+    }
+  }
+  return { lanIp, tailscaleIp, hostname: os.hostname() };
 }
 
 async function openDirectory(directory: string): Promise<PathActionResult> {
@@ -105,6 +124,26 @@ export function registerIpcHandlers({
       });
       return result.canceled ? null : result.filePaths[0] ?? null;
     },
+    [channels.APP_SELECT_IMAGE_FILE]: async (window, value): Promise<SelectedImageFile | null> => {
+      const result = await dialog.showOpenDialog(window, {
+        title: text.optional().parse(value) ?? 'Choose cover artwork',
+        properties: ['openFile'],
+        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+      });
+      if (result.canceled || !result.filePaths[0]) return null;
+      const filePath = result.filePaths[0];
+      const img = nativeImage.createFromPath(filePath);
+      if (img.isEmpty()) throw new Error('Could not read the selected image file.');
+      const size = img.getSize();
+      const resized = size.width > 760 ? img.resize({ width: 760, quality: 'good' }) : img;
+      const jpeg = resized.toJPEG(82);
+      if (jpeg.length > 500_000) throw new Error('Image is too large even after compression. Choose a smaller screenshot.');
+      return {
+        path: filePath,
+        name: path.basename(filePath),
+        dataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}`,
+      };
+    },
 
     [channels.AUTH_GET_SESSION]: async () => publicSession(await authOperation(
       () => authService.getSession(), 'Could not read the GitHub session',
@@ -154,6 +193,55 @@ export function registerIpcHandlers({
     [channels.VOTING_SUGGEST_THEME]: (_window, input) => jamService.suggestTheme(suggestThemeInputSchema.parse(input)),
     [channels.VOTING_TOGGLE_THEME_VOTE]: (_window, id) => jamService.toggleThemeVote(text.parse(id)),
     [channels.VOTING_REMOVE_THEME_NOMINATION]: (_window, id) => jamService.removeThemeNomination(text.parse(id)),
+    [channels.VOTING_REVEAL_RESULTS]: (_window, id) => jamService.revealJamResults(text.parse(id)),
+
+    [channels.LOBBIES_GET_NETWORK_INFO]: () => detectNetworkHints(),
+    [channels.LOBBIES_OPEN]: async (_window, rawInput) => {
+      const input = hostLobbyInputSchema.parse(rawInput);
+      const result = await jamService.openLobby(input);
+      if (input.launchGame !== false && await installedGamesStore.get(result.lobby.gameId)) {
+        const session = await authService.getSession();
+        const playerName = session.user?.name || session.user?.login || 'Host';
+        const extraEnv: Record<string, string> = {
+          FRIDAY_BUILDS_MODE: 'host',
+          FRIDAY_BUILDS_PLAYER_NAME: playerName,
+          ...(result.lobby.port ? { FRIDAY_BUILDS_JOIN_PORT: String(result.lobby.port) } : {}),
+          ...(result.lobby.roomCode ? { FRIDAY_BUILDS_ROOM_CODE: result.lobby.roomCode } : {}),
+        };
+        const extraArgs = [
+          '--host',
+          ...(result.lobby.port ? [`--port=${result.lobby.port}`] : []),
+          `--name=${playerName}`,
+        ];
+        await distribution.launchGame(result.lobby.gameId, { extraEnv, extraArgs }).catch(() => undefined);
+      }
+      return result;
+    },
+    [channels.LOBBIES_CLOSE]: (_window, id) => jamService.closeLobby(text.parse(id)),
+    [channels.LOBBIES_JOIN]: async (window, id) => {
+      const lobbyId = text.parse(id);
+      const config = await jamService.getConfig();
+      const lobby = (config.lobbies ?? []).find((entry) => entry.id === lobbyId);
+      if (!lobby) throw new Error('This lobby is no longer open.');
+      const { launchMinimizesLauncher } = await settingsStore.get();
+      const auth = await authService.getSession();
+      const playerName = auth.user?.name || auth.user?.login || 'Player';
+      const extraEnv: Record<string, string> = {
+        FRIDAY_BUILDS_MODE: 'join',
+        FRIDAY_BUILDS_PLAYER_NAME: playerName,
+        ...(lobby.address ? { FRIDAY_BUILDS_JOIN_ADDRESS: lobby.address } : {}),
+        ...(lobby.port ? { FRIDAY_BUILDS_JOIN_PORT: String(lobby.port) } : {}),
+        ...(lobby.roomCode ? { FRIDAY_BUILDS_ROOM_CODE: lobby.roomCode } : {}),
+      };
+      const extraArgs = [
+        ...(lobby.address ? [`--join=${lobby.address}:${lobby.port ?? 7777}`, `-FridayJoin=${lobby.address}:${lobby.port ?? 7777}`] : []),
+        ...(lobby.roomCode ? [`--room=${lobby.roomCode}`] : []),
+        `--name=${playerName}`,
+      ];
+      const session = await distribution.launchGame(lobby.gameId, { extraEnv, extraArgs });
+      if (launchMinimizesLauncher && !window.isDestroyed()) window.minimize();
+      return session;
+    },
 
     [channels.DEPLOY_INSPECT_SOURCE]: (_window, source) => jamService.inspectBuildSource(localPath.parse(source)),
     [channels.DEPLOY_PUBLISH_BUILD]: (_window, input) => jamService.deployGameBuild(

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { FileArchive, FolderOpen, PackageCheck, Upload } from 'lucide-react';
+import { FileArchive, FolderOpen, ImagePlus, PackageCheck, Trash2, Upload } from 'lucide-react';
 import type { GameProject, InspectBuildSourceResult } from '@shared/types/domain';
 import { deployGameBuildInputSchema } from '@shared/schemas';
 import { formatBytes, normalizeVersion } from '@shared/utils/semver';
@@ -25,7 +25,9 @@ export function DeployGameModal({ jamId, gameId, close }: { jamId: string; gameI
   const [draft, setDraft] = useState(() => buildDraft(games.find((game) => game.id === gameId)));
   const [source, setSource] = useState<InspectBuildSourceResult>();
   const [executable, setExecutable] = useState('');
-  const [picking, setPicking] = useState<'folder' | 'zip'>();
+  const [coverArtwork, setCoverArtwork] = useState(games.find((game) => game.id === gameId)?.coverArtwork ?? '');
+  const [coverName, setCoverName] = useState('');
+  const [picking, setPicking] = useState<'folder' | 'zip' | 'image'>();
   const [inspecting, setInspecting] = useState(false);
   const [error, setError] = useState('');
   const publishing = pending.has('deploy');
@@ -37,8 +39,27 @@ export function DeployGameModal({ jamId, gameId, close }: { jamId: string; gameI
 
   function selectGame(id: string) {
     setExistingId(id);
-    setDraft(buildDraft(games.find((game) => game.id === id), source?.suggestedTitle));
+    const chosen = games.find((game) => game.id === id);
+    setDraft(buildDraft(chosen, source?.suggestedTitle));
+    setCoverArtwork(chosen?.coverArtwork ?? '');
+    setCoverName('');
     setError('');
+  }
+
+  async function pickCover() {
+    setPicking('image');
+    setError('');
+    try {
+      const selected = await actions.selectImageFile();
+      if (selected) {
+        setCoverArtwork(selected.dataUrl);
+        setCoverName(selected.name);
+      }
+    } catch (failure) {
+      setError(messageFromError(failure));
+    } finally {
+      setPicking(undefined);
+    }
   }
 
   async function pick(kind: 'folder' | 'zip') {
@@ -80,6 +101,7 @@ export function DeployGameModal({ jamId, gameId, close }: { jamId: string; gameI
       tagline: draft.tagline.trim(), version: draft.version.trim(),
       releaseNotes: String(form.get('releaseNotes') ?? '').trim(),
       sourcePath: source.sourcePath, executableRelativePath: executable,
+      coverArtwork: coverArtwork || undefined,
       repoOwner: repoOwner || undefined, repoName,
     });
     if (!parsed.success) {
@@ -124,6 +146,15 @@ export function DeployGameModal({ jamId, gameId, close }: { jamId: string; gameI
           <Field label="Version"><input required maxLength={40} value={draft.version} onChange={(event) => setDraft({ ...draft, version: event.target.value })} /></Field>
         </div>
         <Field label="Tagline / Pitch" hint="Optional."><input maxLength={240} value={draft.tagline} onChange={(event) => setDraft({ ...draft, tagline: event.target.value })} /></Field>
+        <div className="field">
+          <span>Cover Image <small>(Optional — auto-resized for the Library)</small></span>
+          <div className="button-row">
+            <Button size="small" onClick={() => void pickCover()} busy={picking === 'image'} disabled={preview || busy}><ImagePlus /> {coverArtwork ? 'Change Cover' : 'Choose Cover Image'}</Button>
+            {coverArtwork && <Button size="small" variant="ghost" onClick={() => { setCoverArtwork(''); setCoverName(''); }} disabled={busy}><Trash2 /> Remove</Button>}
+            {coverName && <span className="muted">{coverName}</span>}
+          </div>
+          {coverArtwork && !coverArtwork.startsWith('artwork://') && <img src={coverArtwork} alt="Cover preview" className="cover-preview" />}
+        </div>
         <Field label="What's new" hint="Optional release notes."><textarea name="releaseNotes" rows={2} maxLength={4000} /></Field>
         <details className="workflow-details">
           <summary>Advanced — Custom GitHub Repo</summary>

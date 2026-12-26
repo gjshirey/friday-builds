@@ -10,10 +10,12 @@ import type {
   DeviceFlowStartResult,
   DownloadProgress,
   GameProject,
+  HostLobbyInput,
   InspectBuildSourceResult,
   InstalledGame,
   JamConfigDocument,
   LauncherUpdateState,
+  LobbySession,
   RegisterGameInput,
   ReleaseInfo,
   RepoDiscoveryResult,
@@ -76,11 +78,19 @@ export interface IJamBackendService {
   suggestTheme(input: SuggestThemeInput): Promise<JamConfigDocument>;
   toggleThemeVote(nominationId: string): Promise<JamConfigDocument>;
   removeThemeNomination(nominationId: string): Promise<JamConfigDocument>;
+  revealJamResults(jamId: string): Promise<JamConfigDocument>;
+  openLobby(input: HostLobbyInput): Promise<{ config: JamConfigDocument; lobby: LobbySession }>;
+  closeLobby(lobbyId: string): Promise<JamConfigDocument>;
   inspectBuildSource(sourcePath: string): Promise<InspectBuildSourceResult>;
   deployGameBuild(input: DeployGameBuildInput): Promise<DeployGameBuildResult>;
   getDownloadAuthHeaders(url: string): Promise<Record<string, string>>;
   onSyncStatusChanged(cb: (status: SyncStatus) => void): () => void;
   onConfigUpdated(cb: (config: JamConfigDocument) => void): () => void;
+}
+
+export interface GameLaunchOptions {
+  extraArgs?: string[];
+  extraEnv?: Record<string, string>;
 }
 
 export interface IBuildDistributionService {
@@ -90,7 +100,7 @@ export interface IBuildDistributionService {
     authHeaders?: Record<string, string>
   ): Promise<InstalledGame>;
   cancelDownload(gameId: string): Promise<void>;
-  launchGame(gameId: string): Promise<RunningGameSession>;
+  launchGame(gameId: string, options?: GameLaunchOptions): Promise<RunningGameSession>;
   stopGame(gameId: string): Promise<void>;
   uninstallGame(gameId: string): Promise<void>;
   getActiveDownloads(): DownloadProgress[];

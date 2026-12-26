@@ -55,9 +55,9 @@ export class NetworkClient {
     return local;
   }
 
-  async hostRoom(name: string): Promise<{ roomCode: string; localPlayer: PlayerState }> {
+  async hostRoom(name: string, requestedCode?: string): Promise<{ roomCode: string; localPlayer: PlayerState }> {
     this.disconnect();
-    const code = generateRoomCode();
+    const code = (requestedCode?.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') || generateRoomCode()).slice(0, 8);
     const peerId = `${ROOM_PREFIX}${code}`;
 
     return new Promise((resolve, reject) => {

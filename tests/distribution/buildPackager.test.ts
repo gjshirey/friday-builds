@@ -51,7 +51,9 @@ describe('build source inspection and packaging', () => {
     const zip = await JSZip.loadAsync(bytes);
     expect(Object.keys(zip.files)).toEqual(['index.htm', 'assets/ship.png', 'guide.html', MANIFEST_FILENAME, 'LaunchGame.cmd']);
     expect(await zip.file('assets/ship.png')!.async('string')).toBe('sprite');
-    expect(await zip.file('LaunchGame.cmd')!.async('string')).toContain('start "" "%~dp0index.htm"');
+    const launchCmd = await zip.file('LaunchGame.cmd')!.async('string');
+    expect(launchCmd).toContain('set "FRIDAY_BUILDS_HTML=%~dp0index.htm"');
+    expect(launchCmd).toContain('FRIDAY_BUILDS_ROOM_CODE');
     const { sha256, ...embedded } = packaged.manifest;
     expect(JSON.parse(await zip.file(MANIFEST_FILENAME)!.async('string'))).toEqual(embedded);
     expect(JSON.parse(await readFile(path.join(options.targetDir, packaged.manifestFileName), 'utf8'))).toEqual(packaged.manifest);

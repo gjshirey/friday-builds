@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 import type {
   AddDevlogInput, AppBootstrapData, AppSettings, AuthSession, CastGameVoteInput, CreateJamInput,
-  DeployGameBuildInput, JamConfigDocument, RunningGameSession, ScaffoldStarterKitInput, SuggestThemeInput,
+  DeployGameBuildInput, HostLobbyInput, JamConfigDocument, RunningGameSession, ScaffoldStarterKitInput, SuggestThemeInput,
   UpdateGameInput, UpdateJamInput,
 } from '@shared/types/domain';
 import { getClient, isPreview } from '../api/client';
@@ -72,8 +72,18 @@ function createActions(
     suggestTheme: (input: SuggestThemeInput) => saveConfig('suggest-theme', () => api.voting.suggestTheme(input), 'Theme pitched.'),
     toggleThemeVote: (id: string) => saveConfig('theme-vote:' + id, () => api.voting.toggleThemeVote(id), ''),
     removeThemeNomination: (id: string) => saveConfig('theme-vote:' + id, () => api.voting.removeThemeNomination(id), 'Theme removed.'),
+    revealJamResults: (jamId: string) => saveConfig('reveal:' + jamId, () => api.voting.revealResults(jamId), 'Voting results revealed!'),
+    getNetworkInfo: () => api.lobbies.getNetworkInfo(),
+    openLobby: (input: HostLobbyInput) => execute('lobby-open', async () => {
+      const result = await api.lobbies.open(input);
+      apply((snapshot) => ({ ...snapshot, config: result.config }));
+      return result;
+    }, { success: 'Live lobby opened! Friends can now join.' }),
+    closeLobby: (lobbyId: string) => saveConfig('lobby-close:' + lobbyId, () => api.lobbies.close(lobbyId), 'Lobby closed.'),
+    joinLobby: (lobbyId: string) => execute('lobby-join:' + lobbyId, () => api.lobbies.join(lobbyId), { success: 'Joining lobby…' }),
     selectFolder: () => api.app.selectFolder('Choose your game build folder'),
     selectZipFile: () => api.app.selectZipFile('Choose your game ZIP'),
+    selectImageFile: () => api.app.selectImageFile('Choose cover artwork'),
     inspectBuildSource: (path: string) => api.deploy.inspectSource(path),
     deployGameBuild: (input: DeployGameBuildInput, onError: (message: string) => void) => execute('deploy', async () => {
       const result = await api.deploy.publishBuild(input);

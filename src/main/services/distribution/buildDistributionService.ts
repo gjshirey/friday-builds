@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import type { IBuildDistributionService, IInstalledGamesStore, ISettingsStore } from '@shared/contracts/services';
+import type { GameLaunchOptions, IBuildDistributionService, IInstalledGamesStore, ISettingsStore } from '@shared/contracts/services';
 import type { DownloadProgress, GameProject, ReleaseInfo, RunningGameSession } from '@shared/types/domain';
 import { DownloadManager } from './downloadManager';
 import { GameInstaller } from './gameInstaller';
@@ -73,8 +73,8 @@ export class BuildDistributionService implements IBuildDistributionService {
     this.downloads.get(gameId.toLowerCase())?.controller.abort();
   }
 
-  launchGame(gameId: string): Promise<RunningGameSession> {
-    return this.withExclusiveGame(gameId, () => this.launcher.launchGame(gameId));
+  launchGame(gameId: string, options?: GameLaunchOptions): Promise<RunningGameSession> {
+    return this.withExclusiveGame(gameId, () => this.launcher.launchGame(gameId, options));
   }
 
   stopGame(gameId: string): Promise<void> {

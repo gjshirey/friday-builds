@@ -12,7 +12,9 @@ import type {
   CreateJamInput,
   DeployGameBuildInput,
   GameProject,
+  HostLobbyInput,
   JamConfigDocument,
+  LobbySession,
   RegisterGameInput,
   ReleaseInfo,
   RepoDiscoveryResult,
@@ -47,6 +49,7 @@ function emptyConfig(): JamConfigDocument {
     games: [],
     votes: [],
     themeNominations: [],
+    lobbies: [],
   };
 }
 
@@ -297,6 +300,22 @@ export class JamService implements IJamBackendService {
 
   removeThemeNomination(nominationId: string): Promise<JamConfigDocument> {
     return this.mutate('Remove jam theme nomination', (config) => mutation.removeThemeNomination(config, nominationId));
+  }
+
+  revealJamResults(jamId: string): Promise<JamConfigDocument> {
+    return this.mutate('Reveal jam results', (config, now) => mutation.revealJamResults(config, jamId, now));
+  }
+
+  async openLobby(input: HostLobbyInput): Promise<{ config: JamConfigDocument; lobby: LobbySession }> {
+    let created: LobbySession | undefined;
+    const config = await this.mutate('Open live lobby', async (document, now) => {
+      created = mutation.openLobby(document, input, mutation.voterIdentity((await this.auth.getSession()).user), now);
+    });
+    return { config, lobby: created! };
+  }
+
+  closeLobby(lobbyId: string): Promise<JamConfigDocument> {
+    return this.mutate('Close live lobby', (config) => mutation.closeLobby(config, lobbyId));
   }
 
   inspectBuildSource(sourcePath: string) {

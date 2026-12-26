@@ -7,6 +7,7 @@ import { AppProvider, useApp, useSnapshot } from './state/AppContext';
 import { dateLabel } from './state/presentation';
 import { TransferProgress } from './components/Games';
 import { DeployGameModal } from './components/DeployGameModal';
+import { HostLobbyModal } from './components/LobbyModal';
 import { Button, EmptyState, ErrorBanner, StatusPill, Toast } from './components/ui';
 import { DashboardView } from './views/DashboardView';
 import { WorkspacesView } from './views/WorkspacesView';
@@ -98,6 +99,7 @@ function Shell() {
   const [route, setRoute] = useState<Route>({ view: 'dashboard' });
   const [localOnly, setLocalOnly] = useState(false);
   const [deployment, setDeployment] = useState<{ jamId: string; gameId?: string }>();
+  const [hostingLobby, setHostingLobby] = useState<{ gameId?: string }>();
   const main = useRef<HTMLElement>(null);
   const navigate = (next: Route) => setRoute((previous) => ({ ...next, request: (previous.request ?? 0) + 1 }));
   const openGame = (gameId: string) => navigate({ view: 'library', gameId });
@@ -106,14 +108,16 @@ function Shell() {
   const openSettings = () => navigate({ view: 'settings' });
   const openVoting = (jamId: string, gameId?: string) => navigate({ view: 'voting', jamId, gameId });
   const openDeploy = (jamId: string, gameId?: string) => setDeployment({ jamId, gameId });
+  const openHostLobby = (gameId?: string) => setHostingLobby({ gameId });
   useLayoutEffect(() => { main.current?.scrollTo(0, 0); }, [route.request]);
 
   const pages = {
     dashboard: <DashboardView openGame={openGame} openSettings={openSettings} openDeploy={openDeploy} openVoting={openVoting}
-      openKits={() => navigate({ view: 'kits' })} openThemeBallot={() => navigate({ view: 'voting', themeBallot: true })}
+      openKits={() => navigate({ view: 'kits' })} openHostLobby={openHostLobby}
+      openThemeBallot={() => navigate({ view: 'voting', themeBallot: true })}
       openLibrary={(jamId) => navigate({ view: 'library', jamId })} localOnly={localOnly} continueLocally={() => setLocalOnly(true)} />,
     workspaces: <WorkspacesView key={route.request} gameId={route.gameId} openLibrary={openGame} openDeploy={openDeploy} openThisWeek={openThisWeek} />,
-    library: <LibraryView key={route.request} gameId={route.gameId} jamId={route.jamId} openWorkspace={openWorkspace} openDeploy={openDeploy} openVoting={openVoting} openThisWeek={openThisWeek} />,
+    library: <LibraryView key={route.request} gameId={route.gameId} jamId={route.jamId} openWorkspace={openWorkspace} openDeploy={openDeploy} openVoting={openVoting} openThisWeek={openThisWeek} openHostLobby={openHostLobby} />,
     voting: <VotingView key={route.request} initialWeek={route.jamId} gameId={route.gameId} themeBallot={route.themeBallot} onWeekStarted={openThisWeek} />,
     kits: <StarterKitsView />,
     settings: <SettingsView />,
@@ -151,6 +155,7 @@ function Shell() {
     </main>
     <div className="toast-stack">{app.notices.map((notice) => <Toast key={notice.id} notice={notice} dismiss={app.dismiss} />)}</div>
     {app.data && deployment && <DeployGameModal {...deployment} close={() => setDeployment(undefined)} />}
+    {app.data && hostingLobby && <HostLobbyModal initialGameId={hostingLobby.gameId} close={() => setHostingLobby(undefined)} />}
   </div>;
 }
 

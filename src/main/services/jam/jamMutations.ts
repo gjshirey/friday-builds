@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
-  addDevlogInputSchema, castGameVoteInputSchema, createJamInputSchema, gameProjectSchema, jamSchema, suggestThemeInputSchema,
+  addDevlogInputSchema, castGameVoteInputSchema, createJamInputSchema, gameProjectSchema, hostLobbyInputSchema,
+  jamSchema, suggestThemeInputSchema,
 } from '@shared/schemas';
 import type {
   AddDevlogInput,
@@ -10,7 +11,9 @@ import type {
   DeployGameBuildInput,
   Developer,
   GameProject,
+  HostLobbyInput,
   JamConfigDocument,
+  LobbySession,
   RegisterGameInput,
   SuggestThemeInput,
   UpdateGameInput,
@@ -86,6 +89,56 @@ export function removeThemeNomination(config: JamConfigDocument, nominationId: s
   config.themeNominations = config.themeNominations.filter(({ id }) => id !== nominationId);
 }
 
+export function revealJamResults(config: JamConfigDocument, jamId: string, now: string) {
+  const jam = getJam(config, jamId);
+  jam.votingRevealed = true;
+  jam.updatedAt = now;
+}
+
+const LOBBY_TTL_MS = 6 * 3_600_000;
+
+export function pruneStaleLobbies(config: JamConfigDocument, nowMs = Date.now()) {
+  config.lobbies = (config.lobbies ?? []).filter((lobby) => {
+    const updated = Date.parse(lobby.updatedAt);
+    return Number.isFinite(updated) && nowMs - updated < LOBBY_TTL_MS;
+  });
+}
+
+export function openLobby(config: JamConfigDocument, rawInput: HostLobbyInput, host: Voter, now: string): LobbySession {
+  const input = hostLobbyInputSchema.parse(rawInput);
+  const game = getGame(config, input.gameId);
+  pruneStaleLobbies(config, Date.parse(now));
+  const address = input.address?.trim() || undefined;
+  const roomCode = input.roomCode?.trim().toUpperCase() || undefined;
+  if (input.mode === 'direct-ip' && !address) throw new Error('Enter your host IP address (LAN or Tailscale).');
+  if (input.mode === 'room-code' && !roomCode) throw new Error('Enter a 4-letter room code.');
+
+  // Replace any prior active lobby by the same host for the same game
+  config.lobbies = (config.lobbies ?? []).filter((entry) => entry.hostId !== host.voterId || entry.gameId !== game.id);
+  const lobby: LobbySession = {
+    id: randomUUID(),
+    gameId: game.id,
+    gameTitle: game.title,
+    jamId: game.jamId,
+    hostId: host.voterId,
+    hostName: host.voterName,
+    mode: input.mode,
+    ...(address ? { address } : {}),
+    ...(input.mode === 'direct-ip' ? { port: input.port ?? 7777 } : {}),
+    ...(roomCode ? { roomCode } : {}),
+    maxPlayers: input.maxPlayers ?? 8,
+    ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+    createdAt: now,
+    updatedAt: now,
+  };
+  config.lobbies.unshift(lobby);
+  return lobby;
+}
+
+export function closeLobby(config: JamConfigDocument, lobbyId: string) {
+  config.lobbies = (config.lobbies ?? []).filter((entry) => entry.id !== lobbyId);
+}
+
 export function getGame(config: JamConfigDocument, id: string): GameProject {
   const game = config.games.find((entry) => entry.id === id);
   if (!game) throw new Error('Game not found.');
@@ -135,6 +188,7 @@ export function updateJam(config: JamConfigDocument, input: UpdateJamInput, now:
 export function archiveJam(config: JamConfigDocument, jamId: string, now: string): void {
   const jam = getJam(config, jamId);
   jam.status = 'archived';
+  jam.votingRevealed = true;
   jam.archivedAt ??= now;
   jam.updatedAt = now;
   if (config.activeJamId === jamId) config.activeJamId = null;
@@ -227,6 +281,7 @@ export function prepareBuildGame(
     Object.assign(game, repoFields, {
       title: input.title, tagline: input.tagline ?? game.tagline, description: input.description ?? game.description,
       engine, status: 'playable', developerId: input.developerId ? developer.id : game.developerId, updatedAt: now,
+      ...(input.coverArtwork ? { coverArtwork: input.coverArtwork } : {}),
     });
     return game;
   }
@@ -235,6 +290,7 @@ export function prepareBuildGame(
   return registerGame(config, {
     jamId: jam.id, title: input.title, tagline: input.tagline ?? '', description: input.description ?? '', engine,
     repoOwner: repository?.owner ?? 'local', repoName: repository?.name ?? slug, developerId: developer.id, status: 'playable',
+    ...(input.coverArtwork ? { coverArtwork: input.coverArtwork } : {}),
   }, repository?.url ?? `${LOCAL_BUILD_PROTOCOL}${slug}`, repository?.branch ?? 'main', now, repository?.shared ?? true);
 }
 

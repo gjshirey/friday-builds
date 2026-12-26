@@ -1,10 +1,11 @@
 ﻿import { useEffect, useState } from 'react';
-import { Archive, ArrowRight, ArrowUpRight, CalendarPlus, Clock3, Github, Layers, Pencil, Plus, Radio, Star, Upload } from 'lucide-react';
+import { Archive, ArrowRight, ArrowUpRight, CalendarPlus, Clock3, Github, Layers, Pencil, Plus, Radio, Star, Upload, Wifi } from 'lucide-react';
 import type { Jam } from '@shared/types/domain';
 import { getCountdownParts } from '@shared/utils/semver';
 import { ArtworkVisual } from '../components/ArtworkVisual';
 import { GameCard } from '../components/Games';
 import { ArchiveWeekModal, WeekForm } from '../components/JamModals';
+import { LiveLobbiesBar } from '../components/LobbyModal';
 import { Button, ErrorBanner, PageHeading, StatusPill } from '../components/ui';
 import { useSnapshot } from '../state/AppContext';
 import { dateLabel } from '../state/presentation';
@@ -59,11 +60,12 @@ function JamHero({ jam, deploy, vote, openKits, edit, archive }: {
   </section>;
 }
 
-export function DashboardView({ openGame, openLibrary, openVoting, openKits, openThemeBallot, openSettings, openDeploy, localOnly, continueLocally }: {
+export function DashboardView({ openGame, openLibrary, openVoting, openKits, openHostLobby, openThemeBallot, openSettings, openDeploy, localOnly, continueLocally }: {
   openGame: (id: string) => void;
   openLibrary: (jamId: string) => void;
   openVoting: (jamId: string, gameId?: string) => void;
   openKits: () => void;
+  openHostLobby: (gameId?: string) => void;
   openThemeBallot: () => void;
   openSettings: () => void;
   openDeploy: (jamId: string) => void;
@@ -81,7 +83,8 @@ export function DashboardView({ openGame, openLibrary, openVoting, openKits, ope
   const close = () => setDialog(undefined);
 
   return <>
-    <PageHeading title="This Week" />
+    <PageHeading title="This Week" action={data.config.games.length > 0 && <Button variant="secondary" onClick={() => openHostLobby()}><Wifi /> Host Lobby</Button>} />
+    <LiveLobbiesBar onHost={openHostLobby} />
     {!connected && !localOnly && <section className="panel connect-banner" aria-label="GitHub connection">
       <span className="connect-icon"><Github size={23} /></span>
       <div className="connect-copy"><h2>Connect with GitHub</h2><p>Connect with GitHub to sync weekly themes, share builds, and vote with friends.</p></div>

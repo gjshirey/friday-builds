@@ -71,6 +71,7 @@ function testConfig(): JamConfigDocument {
     }],
     votes: [],
     themeNominations: [],
+    lobbies: [],
   };
 }
 
@@ -145,6 +146,38 @@ describe('JamService local mode', () => {
     expect((await core().jamService.getConfig()).themeNominations).toEqual([nomination]);
     expect((await reopened.removeThemeNomination(nomination.id)).themeNominations).toEqual([]);
     expect((await core().jamService.getConfig()).themeNominations).toEqual([]);
+  });
+
+  it('reveals blind voting results and opens/closes live lobbies', async () => {
+    const { jamService: jam } = core();
+    const { activeJamId: jamId } = await jam.createJam(jamInput);
+    await jam.registerGame({
+      jamId: jamId!, title: 'Arena Dash', developerId: 'dan', tagline: '', description: '',
+      repoOwner: 'dan-dev', repoName: 'arena-dash', engine: 'HTML5 Canvas 2D',
+    });
+
+    expect((await jam.getConfig()).jams[0].votingRevealed).toBeUndefined();
+    const revealed = await jam.revealJamResults(jamId!);
+    expect(revealed.jams[0].votingRevealed).toBe(true);
+
+    const opened = await jam.openLobby({
+      gameId: 'arena-dash',
+      mode: 'direct-ip',
+      address: '100.64.0.12',
+      port: 7777,
+      note: 'Playtest lobby!',
+    });
+    expect(opened.lobby).toMatchObject({
+      gameId: 'arena-dash',
+      mode: 'direct-ip',
+      address: '100.64.0.12',
+      port: 7777,
+      note: 'Playtest lobby!',
+    });
+    expect(opened.config.lobbies).toHaveLength(1);
+
+    const closed = await jam.closeLobby(opened.lobby.id);
+    expect(closed.lobbies).toEqual([]);
   });
 });
 

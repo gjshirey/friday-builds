@@ -20,10 +20,31 @@ describe('StarterKitService', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it('lists all three multiplayer starter kits with AGENT.md support', () => {
+  it('lists all four multiplayer starter kits with AGENT.md support', () => {
     const kits = service.listKits();
-    expect(kits.map((k) => k.id)).toEqual(['threejs-multiplayer', 'godot4-multiplayer', 'unreal5-multiplayer']);
+    expect(kits.map((k) => k.id)).toEqual(['canvas2d-multiplayer', 'threejs-multiplayer', 'godot4-multiplayer', 'unreal5-multiplayer']);
     expect(kits.every((k) => k.includesAgentMd)).toBe(true);
+  });
+
+  it('scaffolds the 2D Canvas kit with full menu/audio/lobby templates and personalized AGENT.md', async () => {
+    const result = await service.scaffoldKit(
+      {
+        kitId: 'canvas2d-multiplayer',
+        projectName: 'Neon Dash',
+        destinationParentDir: root,
+      },
+      {
+        theme: 'One Button',
+        deadlineAt: '2027-01-04T23:00:00Z',
+        rules: ['Must support 2+ players'],
+      },
+    );
+    expect(result.projectDir).toBe(path.join(root, 'neon-dash'));
+    expect(await readFile(path.join(result.projectDir, 'src', 'audio.ts'), 'utf8')).toContain('SoundEffects');
+    const agent = await readFile(result.agentMdPath, 'utf8');
+    expect(agent).toContain('Neon Dash');
+    expect(agent).toContain('One Button');
+    expect(agent).not.toContain('{{');
   });
 
   it('scaffolds the Three.js kit with personalized project name and active jam theme in AGENT.md', async () => {

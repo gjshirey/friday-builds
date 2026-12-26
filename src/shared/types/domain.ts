@@ -134,6 +134,7 @@ export interface Jam {
   startsAt: string;
   deadlineAt: string;
   status: JamStatus;
+  votingRevealed?: boolean;
   starterRepoUrl?: string;
   recommendedEngines: string[];
   developers: Developer[];
@@ -165,6 +166,48 @@ export interface ThemeNomination {
   createdAt: string;
 }
 
+export type LobbyMode = 'direct-ip' | 'room-code';
+
+export interface LobbySession {
+  id: string;
+  gameId: string;
+  gameTitle: string;
+  jamId: string;
+  hostId: string;
+  hostName: string;
+  mode: LobbyMode;
+  address?: string;
+  port?: number;
+  roomCode?: string;
+  maxPlayers: number;
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NetworkHints {
+  lanIp: string | null;
+  tailscaleIp: string | null;
+  hostname: string;
+}
+
+export interface HostLobbyInput {
+  gameId: string;
+  mode: LobbyMode;
+  address?: string;
+  port?: number;
+  roomCode?: string;
+  maxPlayers?: number;
+  note?: string;
+  launchGame?: boolean;
+}
+
+export interface SelectedImageFile {
+  path: string;
+  name: string;
+  dataUrl: string;
+}
+
 export interface JamConfigDocument {
   schemaVersion: 1;
   communityName: string;
@@ -175,6 +218,7 @@ export interface JamConfigDocument {
   games: GameProject[];
   votes: GameVote[];
   themeNominations: ThemeNomination[];
+  lobbies: LobbySession[];
 }
 
 export type InstallState =
@@ -417,6 +461,7 @@ export interface DeployGameBuildInput {
   releaseNotes?: string;
   sourcePath: string;
   executableRelativePath: string;
+  coverArtwork?: string;
   repoOwner?: string;
   repoName?: string;
 }

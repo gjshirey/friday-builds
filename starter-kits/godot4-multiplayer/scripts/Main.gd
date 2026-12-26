@@ -15,6 +15,46 @@ func _ready() -> void:
 	NetworkManager.connection_failed.connect(_on_error)
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	_try_launcher_autoconnect()
+
+
+func _try_launcher_autoconnect() -> void:
+	var env_name := OS.get_environment("FRIDAY_BUILDS_PLAYER_NAME").strip_edges()
+	var env_mode := OS.get_environment("FRIDAY_BUILDS_MODE").strip_edges().to_lower()
+	var env_addr := OS.get_environment("FRIDAY_BUILDS_JOIN_ADDRESS").strip_edges()
+	var env_port := OS.get_environment("FRIDAY_BUILDS_JOIN_PORT").to_int()
+	if env_port <= 0:
+		env_port = NetworkManager.DEFAULT_PORT
+
+	for arg in OS.get_cmdline_args():
+		if arg == "--host":
+			env_mode = "host"
+		elif arg.begins_with("--join="):
+			env_mode = "join"
+			var target := arg.substr(7)
+			if ":" in target:
+				var parts := target.split(":")
+				env_addr = parts[0]
+				env_port = parts[1].to_int()
+			else:
+				env_addr = target
+		elif arg.begins_with("--port="):
+			env_port = arg.substr(7).to_int()
+		elif arg.begins_with("--name="):
+			env_name = arg.substr(7)
+
+	if not env_name.is_empty():
+		name_input.text = env_name
+	if env_mode == "host":
+		_clear_players()
+		if NetworkManager.host_game(name_input.text, env_port) == OK:
+			_spawn_player(1)
+			lobby_panel.visible = false
+	elif env_mode == "join" and not env_addr.is_empty():
+		address_input.text = env_addr
+		_clear_players()
+		if NetworkManager.join_game(env_addr, name_input.text, env_port) == OK:
+			lobby_panel.visible = false
 
 
 func _unhandled_input(event: InputEvent) -> void:

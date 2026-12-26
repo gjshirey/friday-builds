@@ -170,6 +170,7 @@ function htmlLauncher(executable: string, gameId: string, version: string) {
     '@echo off',
     'setlocal DisableDelayedExpansion',
     'set "FRIDAY_BUILDS_RECEIPT=%~dp0last-launch.json"',
+    `set "FRIDAY_BUILDS_HTML=%~dp0${htmlPath}"`,
     '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive '
       + `-Command "$receipt = @{ gameId = '${gameId}'; version = '${version}'; launchedAt = [DateTimeOffset]::UtcNow.ToString('o') }; `
       + '$receipt | ConvertTo-Json -Compress | Set-Content -LiteralPath $env:FRIDAY_BUILDS_RECEIPT -Encoding Ascii -ErrorAction Stop"',
@@ -177,8 +178,14 @@ function htmlLauncher(executable: string, gameId: string, version: string) {
     'setlocal EnableDelayedExpansion',
     'if "!FRIDAY_BUILDS_HEADLESS!"=="1" exit /b 0',
     'endlocal',
-    'chcp 65001 >nul',
-    `start "" "%~dp0${htmlPath}"`,
+    '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoLogo -NoProfile -NonInteractive '
+      + '-Command "$uri = ([System.Uri](Resolve-Path -LiteralPath $env:FRIDAY_BUILDS_HTML).Path).AbsoluteUri; '
+      + '$q = @(); '
+      + 'if ($env:FRIDAY_BUILDS_MODE) { $q += \'mode=\' + [System.Uri]::EscapeDataString($env:FRIDAY_BUILDS_MODE) }; '
+      + 'if ($env:FRIDAY_BUILDS_ROOM_CODE) { $q += \'room=\' + [System.Uri]::EscapeDataString($env:FRIDAY_BUILDS_ROOM_CODE) }; '
+      + 'if ($env:FRIDAY_BUILDS_PLAYER_NAME) { $q += \'name=\' + [System.Uri]::EscapeDataString($env:FRIDAY_BUILDS_PLAYER_NAME) }; '
+      + 'if ($q.Count -gt 0) { $uri = $uri + \'?\' + ($q -join \'&\') }; '
+      + 'Start-Process $uri"',
     '',
   ].join('\r\n');
 }

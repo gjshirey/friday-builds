@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{GAME_TITLE}}</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <canvas id="game-canvas" width="960" height="540"></canvas>
+
+    <div id="ui-layer">
+      <header class="hud-bar">
+        <div class="hud-left">
+          <strong>{{GAME_TITLE}}</strong>
+          <span id="status-badge" class="badge">Menu</span>
+          <span id="score-pill" class="badge hidden">Score: 0</span>
+        </div>
+        <div class="hud-right">
+          <div id="room-pill" class="room-pill hidden">
+            Room: <code id="room-code-display">----</code>
+            <button id="copy-code-btn" type="button">Copy</button>
+          </div>
+          <button id="pause-btn" class="btn secondary sm hidden" type="button">Pause (Esc)</button>
+        </div>
+      </header>
+
+      <!-- Title / Main Menu Screen -->
+      <section id="screen-title" class="menu-card">
+        <p class="kicker">Friday Builds · Theme: {{JAM_THEME}}</p>
+        <h1>{{GAME_TITLE}}</h1>
+        <div class="field">
+          <label for="player-name">Player Name</label>
+          <input id="player-name" type="text" maxlength="18" value="Player" />
+        </div>
+        <div class="btn-grid">
+          <button id="solo-btn" class="btn primary" type="button">Play Solo</button>
+          <button id="host-btn" class="btn secondary" type="button">Host Lobby</button>
+        </div>
+        <div class="join-row">
+          <input id="join-code" type="text" maxlength="8" placeholder="ROOM CODE" />
+          <button id="join-btn" class="btn secondary" type="button">Join Lobby</button>
+        </div>
+        <div class="menu-footer-row">
+          <button id="open-settings-btn" class="btn ghost" type="button">Settings</button>
+          <button id="fullscreen-btn" class="btn ghost" type="button">Fullscreen</button>
+        </div>
+        <p id="title-error" class="error hidden"></p>
+        <p class="hint">WASD / Arrows to move · Space to dash · Collect gold orbs to reach 10 pts</p>
+      </section>
+
+      <!-- Pause Menu Screen -->
+      <section id="screen-pause" class="menu-card hidden">
+        <h2>Paused</h2>
+        <div class="stack">
+          <button id="resume-btn" class="btn primary" type="button">Resume</button>
+          <button id="pause-settings-btn" class="btn secondary" type="button">Settings</button>
+          <button id="leave-btn" class="btn ghost" type="button">Back to Title</button>
+        </div>
+      </section>
+
+      <!-- Settings Screen -->
+      <section id="screen-settings" class="menu-card hidden">
+        <h2>Settings</h2>
+        <div class="field">
+          <label for="master-vol">Master Volume <span id="master-vol-val">70%</span></label>
+          <input id="master-vol" type="range" min="0" max="100" value="70" />
+        </div>
+        <div class="field">
+          <label for="sfx-vol">SFX Volume <span id="sfx-vol-val">80%</span></label>
+          <input id="sfx-vol" type="range" min="0" max="100" value="80" />
+        </div>
+        <label class="toggle-row">
+          <input id="screen-shake" type="checkbox" checked />
+          <span>Screen shake effects</span>
+        </label>
+        <button id="settings-back-btn" class="btn primary" type="button">Done</button>
+      </section>
+
+      <!-- Round / Game Over Screen -->
+      <section id="screen-gameover" class="menu-card hidden">
+        <p class="kicker">Round Complete</p>
+        <h2 id="winner-heading">Victory!</h2>
+        <div id="scoreboard" class="scoreboard"></div>
+        <div class="btn-grid">
+          <button id="play-again-btn" class="btn primary" type="button">Play Again</button>
+          <button id="gameover-menu-btn" class="btn secondary" type="button">Main Menu</button>
+        </div>
+      </section>
+
+      <div id="player-list" class="player-list hidden"></div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -11,17 +11,21 @@ import type {
   DeviceFlowStartResult,
   DownloadProgress,
   GameProject,
+  HostLobbyInput,
   InspectBuildSourceResult,
   InstallGameInput,
   InstalledGame,
   JamConfigDocument,
   LauncherUpdateState,
+  LobbySession,
+  NetworkHints,
   PathActionResult,
   RegisterGameInput,
   RepoDiscoveryResult,
   RunningGameSession,
   ScaffoldStarterKitInput,
   ScaffoldStarterKitResult,
+  SelectedImageFile,
   StarterKitInfo,
   SuggestThemeInput,
   SyncStatus,
@@ -38,6 +42,7 @@ export const IPC_CHANNELS = {
   APP_OPEN_PATH: 'app:openPath',
   APP_SELECT_FOLDER: 'app:selectFolder',
   APP_SELECT_ZIP_FILE: 'app:selectZipFile',
+  APP_SELECT_IMAGE_FILE: 'app:selectImageFile',
 
   AUTH_GET_SESSION: 'auth:getSession',
   AUTH_SIGN_IN_PAT: 'auth:signInWithPat',
@@ -61,6 +66,12 @@ export const IPC_CHANNELS = {
   VOTING_SUGGEST_THEME: 'voting:suggestTheme',
   VOTING_TOGGLE_THEME_VOTE: 'voting:toggleThemeVote',
   VOTING_REMOVE_THEME_NOMINATION: 'voting:removeThemeNomination',
+  VOTING_REVEAL_RESULTS: 'voting:revealResults',
+
+  LOBBIES_GET_NETWORK_INFO: 'lobbies:getNetworkInfo',
+  LOBBIES_OPEN: 'lobbies:open',
+  LOBBIES_CLOSE: 'lobbies:close',
+  LOBBIES_JOIN: 'lobbies:join',
 
   DEPLOY_INSPECT_SOURCE: 'deploy:inspectSource',
   DEPLOY_PUBLISH_BUILD: 'deploy:publishBuild',
@@ -101,6 +112,7 @@ export interface FridayBuildsApi {
     openPath(localPath: string): Promise<PathActionResult>;
     selectFolder(title?: string): Promise<string | null>;
     selectZipFile(title?: string): Promise<string | null>;
+    selectImageFile(title?: string): Promise<SelectedImageFile | null>;
   };
   auth: {
     getSession(): Promise<AuthSession>;
@@ -127,6 +139,13 @@ export interface FridayBuildsApi {
     suggestTheme(input: SuggestThemeInput): Promise<JamConfigDocument>;
     toggleThemeVote(nominationId: string): Promise<JamConfigDocument>;
     removeThemeNomination(nominationId: string): Promise<JamConfigDocument>;
+    revealResults(jamId: string): Promise<JamConfigDocument>;
+  };
+  lobbies: {
+    getNetworkInfo(): Promise<NetworkHints>;
+    open(input: HostLobbyInput): Promise<{ config: JamConfigDocument; lobby: LobbySession }>;
+    close(lobbyId: string): Promise<JamConfigDocument>;
+    join(lobbyId: string): Promise<RunningGameSession>;
   };
   deploy: {
     inspectSource(sourcePath: string): Promise<InspectBuildSourceResult>;

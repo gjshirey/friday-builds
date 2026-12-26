@@ -25,4 +25,8 @@ public:
     /** Server-only seamless travel from lobby to gameplay map. */
     UFUNCTION(BlueprintCallable, Category = "FridayBuilds|Multiplayer")
     void TravelToMap(const FString& MapPath);
+
+    /** Call from your Title Menu Blueprint on BeginPlay to auto-join when launched from a Friday Builds Live Lobby. */
+    UFUNCTION(BlueprintCallable, Category = "FridayBuilds|Multiplayer")
+    bool TryAutoConnectFromLauncher(const FString& DefaultHostMap);
 };

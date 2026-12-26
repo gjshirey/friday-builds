@@ -1,7 +1,7 @@
 import type { FridayBuildsApi } from '@shared/ipc/channels';
 import { LOCAL_BUILD_PROTOCOL } from '@shared/constants/fixtures';
-import { castGameVoteInputSchema, createJamInputSchema, deployGameBuildInputSchema, suggestThemeInputSchema } from '@shared/schemas';
-import type { DownloadProgress, GameProject, InstalledGame, Jam, JamConfigDocument, LauncherUpdateState, ReleaseInfo, RunningGameSession, SyncStatus } from '@shared/types/domain';
+import { castGameVoteInputSchema, createJamInputSchema, deployGameBuildInputSchema, hostLobbyInputSchema, suggestThemeInputSchema } from '@shared/schemas';
+import type { DownloadProgress, GameProject, InstalledGame, Jam, JamConfigDocument, LauncherUpdateState, LobbySession, ReleaseInfo, RunningGameSession, SyncStatus } from '@shared/types/domain';
 import { isNewerVersion, normalizeVersion, slugify } from '@shared/utils/semver';
 import { createPreviewData } from './preview-data';
 import { createPreviewSourcePicker } from './preview-source';
@@ -76,6 +76,7 @@ function createPreviewApi(): FridayBuildsApi {
       async openPath() { return { ok: false, error: 'Open local folders in the Friday Builds desktop app.' }; },
       selectFolder: () => sources.select('folder'),
       selectZipFile: () => sources.select('zip'),
+      async selectImageFile() { return requireDesktop('Cover image selection'); },
     },
     auth: {
       async getSession() { return data.auth; },
@@ -195,6 +196,54 @@ function createPreviewApi(): FridayBuildsApi {
         }
         return saveConfig({ ...data.config, themeNominations: data.config.themeNominations.filter((item) => item.id !== id) });
       },
+      async revealResults(jamId) {
+        const jam = getJam(jamId);
+        return saveConfig({
+          ...data.config,
+          jams: data.config.jams.map((item) => item.id === jam.id ? { ...item, votingRevealed: true, updatedAt: now() } : item),
+        });
+      },
+    },
+    lobbies: {
+      async getNetworkInfo() {
+        return { lanIp: '192.168.1.50', tailscaleIp: null, hostname: 'browser-preview' };
+      },
+      async open(raw) {
+        const input = hostLobbyInputSchema.parse(raw);
+        const game = getGame(input.gameId);
+        const lobby: LobbySession = {
+          id: crypto.randomUUID(),
+          gameId: game.id,
+          gameTitle: game.title,
+          jamId: game.jamId,
+          hostId: voterIdFor(data.auth),
+          hostName: voterNameFor(data.auth),
+          mode: input.mode,
+          address: input.address,
+          port: input.mode === 'direct-ip' ? (input.port ?? 7777) : undefined,
+          roomCode: input.roomCode?.toUpperCase(),
+          maxPlayers: input.maxPlayers ?? 8,
+          note: input.note,
+          createdAt: now(),
+          updatedAt: now(),
+        };
+        const lobbies = [lobby, ...(data.config.lobbies ?? []).filter((entry) => entry.hostId !== lobby.hostId || entry.gameId !== game.id)];
+        const nextConfig = saveConfig({ ...data.config, lobbies });
+        return { config: nextConfig, lobby };
+      },
+      async close(lobbyId) {
+        return saveConfig({ ...data.config, lobbies: (data.config.lobbies ?? []).filter((entry) => entry.id !== lobbyId) });
+      },
+      async join(lobbyId) {
+        const lobby = (data.config.lobbies ?? []).find((entry) => entry.id === lobbyId);
+        if (!lobby) throw new Error('This lobby is no longer open.');
+        const installed = data.installedGames[lobby.gameId];
+        if (!installed) throw new Error('Install the game before joining this lobby.');
+        const session = { gameId: lobby.gameId, pid: Date.now(), startedAt: now(), executablePath: installed.executablePath };
+        data.runningGames = [...data.runningGames.filter((s) => s.gameId !== lobby.gameId), session];
+        running.emit(data.runningGames);
+        return session;
+      },
     },
     deploy: {
       inspectSource: sources.inspect,
@@ -255,6 +304,18 @@ function createPreviewApi(): FridayBuildsApi {
     kits: {
       async list() {
         return [
+          {
+            id: 'canvas2d-multiplayer',
+            name: '2D HTML5 Canvas + Full Menu & Lobby Kit',
+            engine: 'HTML5 Canvas 2D + Vite',
+            multiplayer: 'PeerJS Room Codes + Friday Builds Auto-Join',
+            difficulty: 'Fastest',
+            tagline: 'Complete 2D arcade kit with Title, Pause, Settings, Game Over, Web Audio SFX, and auto-join lobbies.',
+            description: 'Fastest all-around 2D kit with full menu template, procedural SFX, and room-code multiplayer.',
+            features: ['Full Menu + Pause + Settings + Game Over', 'Zero-asset Web Audio SFX', 'PeerJS + Friday Builds Auto-Join'],
+            includesAgentMd: true,
+            deployHint: 'Run npm install && npm run build, then deploy dist/ in Friday Builds.',
+          },
           {
             id: 'threejs-multiplayer',
             name: 'Three.js 3D + WebRTC Room Codes',

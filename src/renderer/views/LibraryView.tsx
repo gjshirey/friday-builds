@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { ArrowDownToLine, ExternalLink, FolderGit2, FolderOpen, Gamepad2, Package, Play, Search, Star, Trash2, Trophy, Upload } from 'lucide-react';
+import { ArrowDownToLine, Check, ExternalLink, FolderGit2, FolderOpen, Gamepad2, Package, Play, Search, Star, Trash2, Trophy, Upload, Wifi } from 'lucide-react';
 import type { GameProject } from '@shared/types/domain';
 import { formatBytes } from '@shared/utils/semver';
 import { ArtworkVisual } from '../components/ArtworkVisual';
 import { BuildStatus, GameAction, GameCard, TransferProgress } from '../components/Games';
+import { LiveLobbiesBar } from '../components/LobbyModal';
 import { Button, EmptyState, ErrorBanner, Modal, PageHeading, StatusPill } from '../components/ui';
 import { useSnapshot } from '../state/AppContext';
 import { dateLabel, findDeveloper, installState, leadingGames, versionLabel } from '../state/presentation';
@@ -11,8 +12,8 @@ import { dateLabel, findDeveloper, installState, leadingGames, versionLabel } fr
 const filters = ['All', 'Installed', 'Updates'] as const;
 type Filter = typeof filters[number];
 
-function GameDetails({ game, close, openWorkspace, deployUpdate, rateGame }: {
-  game: GameProject; close: () => void; openWorkspace: () => void; deployUpdate: () => void; rateGame: () => void;
+function GameDetails({ game, close, openWorkspace, deployUpdate, rateGame, hostLobby }: {
+  game: GameProject; close: () => void; openWorkspace: () => void; deployUpdate: () => void; rateGame: () => void; hostLobby: () => void;
 }) {
   const { data, actions, pending, installErrors } = useSnapshot();
   const [confirm, setConfirm] = useState(false);
@@ -26,11 +27,16 @@ function GameDetails({ game, close, openWorkspace, deployUpdate, rateGame }: {
   return <Modal title={game.title} onClose={close} drawer>
     <div className="detail-cover"><ArtworkVisual source={game.coverArtwork} seed={game.id} /></div>
     <div className="detail-summary">
-      <div className="inline-list"><BuildStatus game={game} />{jam && <StatusPill>Week #{jam.number} · {jam.theme}</StatusPill>}</div>
+      <div className="inline-list">
+        <BuildStatus game={game} />
+        {jam && <StatusPill>Week #{jam.number} · {jam.theme}</StatusPill>}
+        {installed?.lastPlayedAt && <StatusPill tone="mint"><Check size={11} /> Played{installed.playTimeSeconds >= 60 ? ` · ${Math.floor(installed.playTimeSeconds / 60)}m` : ''}</StatusPill>}
+      </div>
       {developer && <p className="detail-byline">{developer.displayName}</p>}
       {game.tagline && <p className="detail-tagline">{game.tagline}</p>}
       {game.description && <p className="description-text">{game.description}</p>}
       <div className="button-row">
+        <Button onClick={hostLobby}><Wifi /> Host Lobby</Button>
         {jam && <Button onClick={rateGame}><Star /> Rate Game</Button>}
         {jam && jam.status !== 'archived' && <Button onClick={deployUpdate}><Upload /> Deploy Update</Button>}
       </div>
@@ -78,13 +84,14 @@ function GameDetails({ game, close, openWorkspace, deployUpdate, rateGame }: {
   </Modal>;
 }
 
-export function LibraryView({ gameId, jamId, openWorkspace, openDeploy, openVoting, openThisWeek }: {
+export function LibraryView({ gameId, jamId, openWorkspace, openDeploy, openVoting, openThisWeek, openHostLobby }: {
   gameId?: string;
   jamId?: string;
   openWorkspace: (id: string) => void;
   openDeploy: (jamId: string, gameId: string) => void;
   openVoting: (jamId: string, gameId: string) => void;
   openThisWeek: () => void;
+  openHostLobby: (gameId?: string) => void;
 }) {
   const { data } = useSnapshot();
   const [selection, setSelection] = useState(gameId);
@@ -107,7 +114,8 @@ export function LibraryView({ gameId, jamId, openWorkspace, openDeploy, openVoti
   const groups = weeks.filter((week) => (jamFilter === 'all' || week.id === jamFilter)
     && ((!query && filter === 'All') || entries[filter].some((item) => item.jamId === week.id)));
   return <>
-    <PageHeading title="Library" description="Find game builds by week and theme." />
+    <PageHeading title="Library" description="Find game builds by week and theme." action={data.config.games.length > 0 && <Button variant="secondary" onClick={() => openHostLobby()}><Wifi /> Host Lobby</Button>} />
+    <LiveLobbiesBar onHost={openHostLobby} />
     <section className="library">
       <label className="search-input"><Search size={17} /><input type="search" placeholder="Search games or themes…" aria-label="Search games or themes" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
       {weeks.length > 0 && <div className="week-filters project-tabs" role="group" aria-label="Filter by week and theme">
@@ -121,7 +129,8 @@ export function LibraryView({ gameId, jamId, openWorkspace, openDeploy, openVoti
       <div className="week-groups">
         {groups.map((week) => {
           const games = entries[filter].filter((item) => item.jamId === week.id);
-          const winners = leadingGames(data.config.games.filter((item) => item.jamId === week.id), data.config.votes, 'overall');
+          const revealed = week.status === 'archived' || Boolean(week.votingRevealed);
+          const winners = revealed ? leadingGames(data.config.games.filter((item) => item.jamId === week.id), data.config.votes, 'overall') : [];
           return <section className="library-week" key={week.id}>
             <header className="section-heading library-week-heading">
               <div>
@@ -150,6 +159,7 @@ export function LibraryView({ gameId, jamId, openWorkspace, openDeploy, openVoti
         </EmptyState>)}
     </section>
     {game && <GameDetails key={game.id} game={game} close={() => setSelection(undefined)} openWorkspace={() => openWorkspace(game.id)}
-      deployUpdate={() => openDeploy(game.jamId, game.id)} rateGame={() => openVoting(game.jamId, game.id)} />}
+      deployUpdate={() => openDeploy(game.jamId, game.id)} rateGame={() => openVoting(game.jamId, game.id)}
+      hostLobby={() => { setSelection(undefined); openHostLobby(game.id); }} />}
   </>;
 }

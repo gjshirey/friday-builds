@@ -109,6 +109,7 @@ export const jamSchema = z.object({
   startsAt: z.string(),
   deadlineAt: z.string(),
   status: z.enum(['upcoming', 'active', 'archived']),
+  votingRevealed: z.boolean().optional(),
   starterRepoUrl: z.string().optional(),
   recommendedEngines: z.array(z.string()).default([]),
   developers: z.array(developerSchema).default([]),
@@ -145,6 +146,34 @@ export const themeNominationSchema = z.object({
   createdAt: z.string().min(1),
 });
 
+export const lobbySessionSchema = z.object({
+  id: z.string().min(1),
+  gameId: z.string().min(1),
+  gameTitle: z.string().min(1),
+  jamId: z.string().min(1),
+  hostId: z.string().min(1),
+  hostName: z.string().min(1),
+  mode: z.enum(['direct-ip', 'room-code']),
+  address: z.string().max(120).optional(),
+  port: z.number().int().min(1).max(65535).optional(),
+  roomCode: z.string().max(32).optional(),
+  maxPlayers: z.number().int().min(2).max(64).default(8),
+  note: z.string().max(200).optional(),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+});
+
+export const hostLobbyInputSchema = z.object({
+  gameId: z.string().min(1),
+  mode: z.enum(['direct-ip', 'room-code']),
+  address: z.string().max(120).optional(),
+  port: z.number().int().min(1).max(65535).optional(),
+  roomCode: z.string().max(32).optional(),
+  maxPlayers: z.number().int().min(2).max(64).optional(),
+  note: z.string().max(200).optional(),
+  launchGame: z.boolean().optional(),
+});
+
 export const jamConfigDocumentSchema = z.object({
   schemaVersion: z.literal(1),
   communityName: z.string().min(1),
@@ -155,6 +184,7 @@ export const jamConfigDocumentSchema = z.object({
   games: z.array(gameProjectSchema),
   votes: z.array(gameVoteSchema).default([]),
   themeNominations: z.array(themeNominationSchema).default([]),
+  lobbies: z.array(lobbySessionSchema).default([]),
 });
 
 export const configRepoRefSchema = z.object({
@@ -245,6 +275,7 @@ export const deployGameBuildInputSchema = z.object({
     .string()
     .min(1)
     .regex(safeRelativePathRegex, 'Executable must be a safe relative path'),
+  coverArtwork: z.string().max(750_000).optional(),
   repoOwner: z.string().min(1).optional(),
   repoName: z.string().min(1).optional(),
 });

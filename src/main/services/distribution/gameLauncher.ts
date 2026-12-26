@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
-import type { IInstalledGamesStore } from '@shared/contracts/services';
+import type { GameLaunchOptions, IInstalledGamesStore } from '@shared/contracts/services';
 import type { RunningGameSession } from '@shared/types/domain';
 import { resolveExistingWithin } from './installPaths';
 
@@ -12,8 +12,9 @@ interface RunningProcess {
   finished: Promise<void>;
 }
 
-function spawnGame(executable: string, args: string[], cwd: string) {
+function spawnGame(executable: string, args: string[], cwd: string, extraEnv?: Record<string, string>) {
   if (args.some((arg) => arg.includes('\0'))) throw new Error('Invalid game argument');
+  const env = extraEnv ? { ...process.env, ...extraEnv } : process.env;
   if (process.platform === 'win32' && ['.cmd', '.bat'].includes(path.extname(executable).toLowerCase())) {
     const systemRoot = process.env.SystemRoot;
     if (!systemRoot || !path.isAbsolute(systemRoot)) throw new Error('Windows system directory is unavailable');
@@ -25,12 +26,13 @@ function spawnGame(executable: string, args: string[], cwd: string) {
     const command = `"${tokens.map((token) => `"${token}"`).join(' ')}"`;
     return spawn(path.join(systemRoot, 'System32', 'cmd.exe'), ['/d', '/s', '/v:off', '/c', command], {
       cwd,
+      env,
       stdio: 'ignore',
       windowsHide: true,
       windowsVerbatimArguments: true,
     });
   }
-  return spawn(executable, args, { cwd, stdio: 'ignore' });
+  return spawn(executable, args, { cwd, env, stdio: 'ignore' });
 }
 
 export class GameLauncher {
@@ -52,7 +54,7 @@ export class GameLauncher {
     return () => this.events.off('changed', callback);
   }
 
-  async launchGame(gameId: string): Promise<RunningGameSession> {
+  async launchGame(gameId: string, options?: GameLaunchOptions): Promise<RunningGameSession> {
     const key = gameId.toLowerCase();
     if (this.running.has(key)) throw new Error('The game is already running');
     const game = await this.installed.get(gameId);
@@ -66,7 +68,9 @@ export class GameLauncher {
     if (this.running.has(key)) throw new Error('The game is already running');
 
     const started = performance.now();
-    const child = spawnGame(executable, game.manifest.args ?? [], cwd);
+    const isBatch = ['.cmd', '.bat'].includes(path.extname(executable).toLowerCase());
+    const args = [...(game.manifest.args ?? []), ...(!isBatch ? (options?.extraArgs ?? []) : [])];
+    const child = spawnGame(executable, args, cwd, options?.extraEnv);
     const finished = new Promise<void>((resolve) => child.once('close', resolve));
     return new Promise<RunningGameSession>((resolve, reject) => {
       child.once('error', reject);
