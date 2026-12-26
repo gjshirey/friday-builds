@@ -57,6 +57,14 @@ async function start() {
   const unregister = registerIpcHandlers({ ...core, distribution, starterKits, updater, getWindow: () => window, isRendererUrl });
   app.once('will-quit', unregister);
 
+  app.on('web-contents-created', (_event, contents) => {
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+    contents.on('will-navigate', (event, url) => {
+      if (!isRendererUrl(url)) event.preventDefault();
+    });
+  });
+
   async function createWindow() {
     const launcher = new BrowserWindow({
       icon: path.join(root, 'assets', 'icon.ico'),
@@ -91,6 +99,7 @@ async function start() {
   }
 
   await createWindow();
+  void updater.cleanupStaleUpdates();
   void core.settingsStore.get().then(async (settings) => {
     if (settings.autoCheckReleasesOnLaunch) {
       await Promise.allSettled([core.jamService.syncAll(), updater.checkForUpdates()]);
@@ -100,7 +109,7 @@ async function start() {
     if (!window || window.isDestroyed()) return;
     void core.authService.getSession().then((session) => {
       if (session.authenticated && session.mode === 'github') {
-        return core.jamService.syncAll(true);
+        return core.jamService.pollRemote();
       }
     }).catch(() => undefined);
   }, 120_000);

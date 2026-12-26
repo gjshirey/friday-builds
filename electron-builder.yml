@@ -1,6 +1,7 @@
 appId: com.fridaybuilds.launcher
 productName: Friday Builds
 copyright: Copyright © 2026 Friday Builds
+afterPack: scripts/after-pack.cjs
 directories:
   output: release
 files:
@@ -30,3 +31,6 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Friday Builds
+  installerIcon: assets/icon.ico
+  uninstallerIcon: assets/icon.ico
+  installerHeaderIcon: assets/icon.ico

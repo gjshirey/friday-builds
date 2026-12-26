@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, readdir, rm } from 'node:fs/promises';
 import type { IAuthService, ILauncherUpdaterService, ISettingsStore } from '@shared/contracts/services';
 import type { LauncherUpdateState } from '@shared/types/domain';
 import { compareVersions, isNewerVersion, normalizeVersion } from '@shared/utils/semver';
@@ -8,11 +8,25 @@ import { DownloadManager } from '../distribution/downloadManager';
 import { isSafePathComponent, resolveWithin } from '../distribution/installPaths';
 
 const API_ORIGIN = 'https://api.github.com';
-const API_HEADERS = {
-  Accept: 'application/vnd.github+json',
-  'X-GitHub-Api-Version': '2022-11-28',
-  'User-Agent': 'FridayBuilds/0.1.0',
-};
+const ALLOWED_GITHUB_DOWNLOAD_HOSTS = new Set([
+  'api.github.com',
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+]);
+
+function isAllowedUpdaterUrl(rawUrl: string, allowLoopback: boolean): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.username || parsed.password) return false;
+    if (parsed.protocol === 'https:') {
+      return ALLOWED_GITHUB_DOWNLOAD_HOSTS.has(parsed.hostname.toLowerCase());
+    }
+    return allowLoopback && parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost');
+  } catch {
+    return false;
+  }
+}
 
 interface GitHubReleaseAsset {
   id: number;
@@ -80,6 +94,8 @@ function defaultLaunchInstaller(installerPath: string): void {
 export class LauncherUpdaterService implements ILauncherUpdaterService {
   private readonly events = new EventEmitter();
   private readonly fetchImpl: typeof fetch;
+  private readonly allowLoopback: boolean;
+  private readonly userAgent: string;
   private readonly downloader: DownloadManager;
   private readonly launchInstaller: (installerPath: string) => Promise<void> | void;
   private readonly onQuitForInstall?: () => void;
@@ -88,14 +104,37 @@ export class LauncherUpdaterService implements ILauncherUpdaterService {
   private busy = false;
 
   constructor(private readonly options: LauncherUpdaterOptions) {
+    const currentVersion = normalizeVersion(options.currentVersion);
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    this.allowLoopback = Boolean(options.fetchImpl);
+    this.userAgent = `FridayBuilds/${currentVersion}`;
     this.downloader = options.downloadManager ?? new DownloadManager();
     this.launchInstaller = options.launchInstaller ?? defaultLaunchInstaller;
     this.onQuitForInstall = options.onQuitForInstall;
     this.state = {
       phase: 'idle',
-      currentVersion: normalizeVersion(options.currentVersion),
+      currentVersion,
     };
+  }
+
+  async cleanupStaleUpdates(): Promise<void> {
+    try {
+      const entries = await readdir(this.options.updatesDir);
+      const current = this.state.currentVersion;
+      for (const name of entries) {
+        if (!isSafePathComponent(name)) continue;
+        if (name.endsWith('.part')) {
+          await rm(resolveWithin(this.options.updatesDir, name), { force: true });
+          continue;
+        }
+        const match = /^Friday-Builds-Setup-([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z._-]+)?)\.exe$/i.exec(name);
+        if (match && compareVersions(normalizeVersion(match[1]), current) <= 0) {
+          await rm(resolveWithin(this.options.updatesDir, name), { force: true });
+        }
+      }
+    } catch {
+      // Updates directory may not exist yet on first run.
+    }
   }
 
   getState(): LauncherUpdateState {
@@ -125,7 +164,11 @@ export class LauncherUpdaterService implements ILauncherUpdaterService {
         return this.setState({ phase: 'up-to-date', currentVersion: this.state.currentVersion, checkedAt });
       }
       const token = await this.options.authService.getToken();
-      const headers: Record<string, string> = { ...API_HEADERS };
+      const headers: Record<string, string> = {
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': this.userAgent,
+      };
       if (token) headers.Authorization = `Bearer ${token}`;
 
       const url = `${API_ORIGIN}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}/releases?per_page=10`;
@@ -167,6 +210,9 @@ export class LauncherUpdaterService implements ILauncherUpdaterService {
       }
 
       const downloadUrl = token ? best.installer.url : best.installer.browser_download_url;
+      if (!isAllowedUpdaterUrl(downloadUrl, this.allowLoopback)) {
+        throw new Error('Refused launcher update from an untrusted download URL.');
+      }
       this.pendingInstaller = {
         version: best.version,
         fileName: best.installer.name,
@@ -223,7 +269,7 @@ export class LauncherUpdaterService implements ILauncherUpdaterService {
       await rm(destination, { force: true });
 
       const token = await this.options.authService.getToken();
-      const headers: Record<string, string> = { Accept: 'application/octet-stream', 'User-Agent': API_HEADERS['User-Agent'] };
+      const headers: Record<string, string> = { Accept: 'application/octet-stream', 'User-Agent': this.userAgent };
       if (token && (installer.downloadUrl.startsWith('https://api.github.com/') || installer.downloadUrl.startsWith('https://github.com/'))) {
         headers.Authorization = `Bearer ${token}`;
       }
@@ -262,23 +308,32 @@ export class LauncherUpdaterService implements ILauncherUpdaterService {
 
   private async fetchSha256Asset(assetUrl: string, token: string | null): Promise<string | undefined> {
     try {
+      if (!isAllowedUpdaterUrl(assetUrl, this.allowLoopback)) return undefined;
+      let currentUrl = new URL(assetUrl);
       const headers: Record<string, string> = {
         Accept: 'application/octet-stream',
         'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': API_HEADERS['User-Agent'],
+        'User-Agent': this.userAgent,
       };
-      if (token) headers.Authorization = `Bearer ${token}`;
-      let response = await this.fetchImpl(assetUrl, { headers, signal: AbortSignal.timeout(10_000), redirect: 'manual' });
-      if ([301, 302, 303, 307, 308].includes(response.status)) {
-        const location = response.headers.get('location');
-        await response.body?.cancel();
-        if (!location) return undefined;
-        const nextUrl = new URL(location, assetUrl);
-        if (nextUrl.protocol !== 'https:') return undefined;
-        response = await this.fetchImpl(nextUrl.href, { signal: AbortSignal.timeout(10_000), redirect: 'error' });
+      if (token && (currentUrl.origin === 'https://api.github.com' || currentUrl.origin === 'https://github.com')) {
+        headers.Authorization = `Bearer ${token}`;
       }
-      if (!response.ok) return undefined;
-      return parseSha256Text(await response.text());
+      for (let hop = 0; hop < 5; hop += 1) {
+        const response = await this.fetchImpl(currentUrl.href, { headers, signal: AbortSignal.timeout(10_000), redirect: 'manual' });
+        if ([301, 302, 303, 307, 308].includes(response.status)) {
+          const location = response.headers.get('location');
+          await response.body?.cancel();
+          if (!location) return undefined;
+          const nextUrl = new URL(location, currentUrl);
+          if (nextUrl.protocol !== 'https:' || nextUrl.username || nextUrl.password) return undefined;
+          if (nextUrl.host !== currentUrl.host) delete headers.Authorization;
+          currentUrl = nextUrl;
+          continue;
+        }
+        if (!response.ok) return undefined;
+        return parseSha256Text(await response.text());
+      }
+      return undefined;
     } catch {
       return undefined;
     }

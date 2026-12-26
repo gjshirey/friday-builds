@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Activity, Archive, CalendarDays, Download, FolderGit2, Gamepad2, Layers,
   LibraryBig, LoaderCircle, Minus, RefreshCw, Settings, Square, Star, X,
@@ -28,10 +28,7 @@ const navigation = [
 type Route = { view: typeof navigation[number]['key'] | 'workspaces'; gameId?: string; jamId?: string; themeBallot?: boolean; request?: number };
 
 function Emblem() {
-  return <svg viewBox="0 0 30 30" width="25" height="25" fill="none" aria-hidden="true">
-    <rect x="1" y="1" width="28" height="28" rx="7" fill="#211912" stroke="#51341f" />
-    <path d="M16.7 5.7 8.5 17h5.9l-1.2 7.3L22 12.6h-6z" fill="#f5b041" />
-  </svg>;
+  return <img src="./icon.png" width={26} height={26} alt="" aria-hidden="true" className="brand-emblem" />;
 }
 
 function Titlebar({ openSettings }: { openSettings: () => void }) {
@@ -110,6 +107,32 @@ function Shell() {
   const openDeploy = (jamId: string, gameId?: string) => setDeployment({ jamId, gameId });
   const openHostLobby = (gameId?: string) => setHostingLobby({ gameId });
   useLayoutEffect(() => { main.current?.scrollTo(0, 0); }, [route.request]);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) return;
+      if (document.querySelector('dialog[open]')) return;
+      const shortcuts: Record<string, Route['view']> = {
+        '1': 'dashboard',
+        '2': 'library',
+        '3': 'voting',
+        '4': 'kits',
+        '5': 'settings',
+        '6': 'workspaces',
+      };
+      const nextView = shortcuts[event.key];
+      if (nextView) {
+        event.preventDefault();
+        navigate({ view: nextView });
+      } else if (event.key.toLowerCase() === 'r' && app.data?.auth.authenticated && app.data.settings.configRepo) {
+        event.preventDefault();
+        void app.actions.sync();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [app.actions, app.data]);
 
   const pages = {
     dashboard: <DashboardView openGame={openGame} openSettings={openSettings} openDeploy={openDeploy} openVoting={openVoting}
@@ -127,15 +150,17 @@ function Shell() {
     <aside className="sidebar">
       <div className="sidebar-top">
         <nav className="primary-nav" aria-label="Main navigation">
-          {navigation.map(({ key, label, icon: Icon }) => <button
+          {navigation.map(({ key, label, icon: Icon }, index) => <button
             type="button" key={key} className={route.view === key ? 'active' : undefined}
             aria-current={route.view === key ? 'page' : undefined}
+            title={`${label} (Ctrl+${index + 1})`}
             onClick={() => navigate({ view: key })}
           ><Icon size={18} /><span>{label}</span></button>)}
         </nav>
         <nav className="primary-nav creator-nav" aria-label="Creator tools">
           <div className="sidebar-heading">Creator Tools</div>
           <button type="button" className={route.view === 'workspaces' ? 'active' : undefined}
+            title="Workspaces (Ctrl+6)"
             aria-current={route.view === 'workspaces' ? 'page' : undefined} onClick={() => navigate({ view: 'workspaces' })}>
             <FolderGit2 size={18} /><span>Workspaces</span>
           </button>

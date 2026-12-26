@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { memo, useId, useMemo, useState } from 'react';
 import { BUILTIN_ARTWORK_KEYS as art } from '@shared/constants/fixtures';
 
 const scenes = {
@@ -30,15 +30,24 @@ interface ArtworkProps {
   seed: string;
   alt?: string;
   className?: string;
+  detail?: 'hero' | 'card';
 }
 
-export function ArtworkVisual({ source, seed, alt = '', className = '' }: ArtworkProps) {
+export const ArtworkVisual = memo(function ArtworkVisual({ source, seed, alt = '', className = '', detail = 'card' }: ArtworkProps) {
   const [failedSource, setFailedSource] = useState<string>();
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const isHero = detail === 'hero';
   const builtin = source && Object.prototype.hasOwnProperty.call(scenes, source)
     ? scenes[source as keyof typeof scenes] : null;
-  if (source && /^(https:\/\/|data:image\/)/i.test(source) && source !== failedSource) {
-    return <img className={'artwork ' + className} src={source} alt={alt} referrerPolicy="no-referrer" decoding="async" onError={() => setFailedSource(source)} />;
+  const lights = useMemo(() => {
+    const count = isHero ? 60 : 24;
+    return Array.from({ length: count }, (_, index) => {
+      const point = hash(seed + '-sky-' + index);
+      return { x: point % 900, y: (point >>> 12) % 235, r: ((point >>> 5) % 12 + 2) / 10, opacity: ((point >>> 21) % 36 + 8) / 100 };
+    });
+  }, [seed, isHero]);
+  if (source && /^(https:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(source) && source !== failedSource) {
+    return <img className={'artwork ' + className} src={source} alt={alt} referrerPolicy="no-referrer" decoding="async" loading={isHero ? 'eager' : 'lazy'} onError={() => setFailedSource(source)} />;
   }
 
   const seedHash = hash(seed);
@@ -58,10 +67,6 @@ export function ArtworkVisual({ source, seed, alt = '', className = '' }: Artwor
   const center = builtin ? (signal ? 684 : 610) : 440 + seedHash % 250;
   const radius = builtin ? (signal ? 106 : 78) : 64 + seedHash % 54;
   const horizon = signal ? 290 : 264;
-  const lights = Array.from({ length: 65 }, (_, index) => {
-    const point = hash(seed + '-sky-' + index);
-    return { x: point % 900, y: (point >>> 12) % 235, r: ((point >>> 5) % 12 + 2) / 10, opacity: ((point >>> 21) % 36 + 8) / 100 };
-  });
 
   return (
     <svg className={'artwork ' + className} viewBox="0 0 900 440" preserveAspectRatio="xMidYMid slice" role={alt ? 'img' : undefined} aria-label={alt || undefined} aria-hidden={alt ? undefined : true}>
@@ -87,10 +92,10 @@ export function ArtworkVisual({ source, seed, alt = '', className = '' }: Artwor
         <pattern id={id + '-scan'} width="4" height="4" patternUnits="userSpaceOnUse">
           <path d="M0 0H4" stroke="#02030a" opacity=".27" />
         </pattern>
-        <filter id={id + '-grain'} x="0" y="0" width="100%" height="100%">
-          <feTurbulence type="fractalNoise" baseFrequency=".68" numOctaves="3" seed={seedHash % 31 + 1} stitchTiles="stitch" />
+        {isHero && <filter id={id + '-grain'} x="0" y="0" width="100%" height="100%">
+          <feTurbulence type="fractalNoise" baseFrequency=".68" numOctaves="2" seed={seedHash % 31 + 1} stitchTiles="stitch" />
           <feColorMatrix type="saturate" values="0" />
-        </filter>
+        </filter>}
         <clipPath id={id + '-moon'}><circle cx={center} cy="174" r={radius} /></clipPath>
       </defs>
 
@@ -125,10 +130,10 @@ export function ArtworkVisual({ source, seed, alt = '', className = '' }: Artwor
       <path d="M0 300h900v140H0Z" fill={paint('edge')} opacity=".6" />
       <path d="M0 0h900v440H0Z" fill={paint('scan')} opacity=".22" />
       <path d="M0 0h900v440H0Z" fill={paint('vignette')} />
-      <path d="M0 0h900v440H0Z" filter={paint('grain')} opacity=".15" style={{ mixBlendMode: 'soft-light' }} />
+      {isHero && <path d="M0 0h900v440H0Z" filter={paint('grain')} opacity=".13" style={{ mixBlendMode: 'soft-light' }} />}
     </svg>
   );
-}
+});
 
 function SignalScene({ light, near }: { light: string; near: string }) {
   return <g>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowDownToLine, Check, ExternalLink, FolderGit2, FolderOpen, Gamepad2, Package, Play, Search, Star, Trash2, Trophy, Upload, Wifi } from 'lucide-react';
 import type { GameProject } from '@shared/types/domain';
 import { formatBytes } from '@shared/utils/semver';
@@ -100,15 +100,15 @@ export function LibraryView({ gameId, jamId, openWorkspace, openDeploy, openVoti
   const [search, setSearch] = useState('');
   const query = search.trim().toLocaleLowerCase();
   const game = data.config.games.find((item) => item.id === selection);
-  const weeks = [...data.config.jams].sort((a, b) => b.number - a.number);
-  const matching = data.config.games.filter((item) => {
+  const weeks = useMemo(() => [...data.config.jams].sort((a, b) => b.number - a.number), [data.config.jams]);
+  const matching = useMemo(() => data.config.games.filter((item) => {
     const developer = findDeveloper(data.config, item);
     const week = weeks.find((jam) => jam.id === item.jamId);
     const searchable = [item.title, item.tagline, week?.title, week?.theme, item.engine, item.repoName, developer?.displayName, developer?.githubUsername, ...item.tags].join(' ').toLocaleLowerCase();
     return (jamFilter === 'all' || jamFilter === item.jamId) && searchable.includes(query);
-  });
-  const installed = matching.filter((item) => data.installedGames[item.id]);
-  const updates = matching.filter((item) => installState(data, item) === 'update-available');
+  }), [data.config, weeks, jamFilter, query]);
+  const installed = useMemo(() => matching.filter((item) => data.installedGames[item.id]), [matching, data.installedGames]);
+  const updates = useMemo(() => matching.filter((item) => installState(data, item) === 'update-available'), [matching, data]);
   const entries = { All: matching, Installed: installed, Updates: updates };
   const ungrouped = entries[filter].filter((item) => !weeks.some((week) => week.id === item.jamId));
   const groups = weeks.filter((week) => (jamFilter === 'all' || week.id === jamFilter)

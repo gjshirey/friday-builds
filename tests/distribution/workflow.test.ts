@@ -72,7 +72,7 @@ describe('build distribution workflow', () => {
     const settings: AppSettings = {
       installRootDir: path.join(root, 'games'), configRepo: null, launcherRepo: null, githubOAuthClientId: '',
       autoCheckReleasesOnLaunch: true, syncIntervalMinutes: 15, localProjectFolders: {},
-      launchMinimizesLauncher: false, demoModeEnabled: false,
+      launchMinimizesLauncher: false, soundEffectsEnabled: true, demoModeEnabled: false,
     };
     const settingsStore: ISettingsStore = {
       get: async () => settings,

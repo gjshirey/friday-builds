@@ -386,6 +386,13 @@ describe('JamService GitHub sync', () => {
     expect(await reopened.jam.syncAll(true)).toMatchObject({ config: synced.config, syncStatus: { state: 'success' } });
     expect(server.sentEtags.at(-1)).toBe('"ref-6"');
     expect(await readFile(join(userDataDir, 'metadata-cache.json'), 'utf8')).not.toContain(pat);
+
+    // Lightweight background poll sends If-None-Match and makes zero per-game commit/release calls on 304 Not Modified
+    server.fetchImpl.mockClear();
+    const polled = await reopened.jam.pollRemote();
+    expect(polled.config).toEqual(synced.config);
+    expect(server.fetchImpl).toHaveBeenCalledTimes(1);
+    expect(String(server.fetchImpl.mock.calls[0][0])).toContain('/contents/friday-builds.json');
   });
 
   it('rejects conflicting edits and isolates private cache entries between accounts', async () => {

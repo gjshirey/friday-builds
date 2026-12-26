@@ -7,7 +7,7 @@ export function createPreviewData(): AppBootstrapData {
       installRootDir: 'C:\\Friday Builds\\Games', configRepo: null,
       launcherRepo: { owner: 'gjshirey', repo: 'friday-builds' }, githubOAuthClientId: '',
       syncIntervalMinutes: 15, localProjectFolders: {}, launchMinimizesLauncher: false,
-      demoModeEnabled: false, autoCheckReleasesOnLaunch: true,
+      soundEffectsEnabled: true, demoModeEnabled: false, autoCheckReleasesOnLaunch: true,
     },
     syncStatus: { state: 'idle', source: 'cache', lastSyncedAt: null },
     config: {

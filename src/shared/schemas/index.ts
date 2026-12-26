@@ -1,6 +1,28 @@
 import { z } from 'zod';
 
 const safeRelativePathRegex = /^(?![\\/])(?![a-zA-Z]:)(?!.*\.\.(?:[\\/]|$)).+$/;
+const githubOwnerRegex = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38})$/;
+const githubRepoRegex = /^(?!\.{1,2}$)[a-zA-Z0-9._-]{1,100}$/;
+export const lobbyAddressRegex = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}|[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*|\[?[0-9a-fA-F:]{2,45}\]?)$/;
+export const lobbyRoomCodeRegex = /^[A-Za-z0-9][A-Za-z0-9_-]{1,31}$/;
+
+const builtinArtworkRegex = /^artwork:\/\/[a-zA-Z0-9/_-]+$/;
+const rasterDataUrlRegex = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+function isSafeArtworkSource(value: string): boolean {
+  if (value === '' || builtinArtworkRegex.test(value) || rasterDataUrlRegex.test(value)) return true;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+export const artworkSourceSchema = z
+  .string()
+  .max(750_000)
+  .refine(isSafeArtworkSource, 'Artwork must be an HTTPS image URL, JPEG/PNG/WebP data URL, or built-in scene');
 
 export const developerSchema = z.object({
   id: z.string().min(1),
@@ -87,8 +109,8 @@ export const gameProjectSchema = z.object({
   defaultBranch: z.string().min(1).default('main'),
   engine: z.string().min(1),
   status: z.enum(['concept', 'in-progress', 'playable', 'submitted', 'released']),
-  coverArtwork: z.string().optional(),
-  screenshots: z.array(z.string()).default([]),
+  coverArtwork: artworkSourceSchema.optional(),
+  screenshots: z.array(artworkSourceSchema).default([]),
   tags: z.array(z.string()).default([]),
   devlogs: z.array(devlogEntrySchema).default([]),
   localFolderPath: z.string().optional(),
@@ -114,7 +136,7 @@ export const jamSchema = z.object({
   recommendedEngines: z.array(z.string()).default([]),
   developers: z.array(developerSchema).default([]),
   gameIds: z.array(z.string()).default([]),
-  bannerArtwork: z.string().optional(),
+  bannerArtwork: artworkSourceSchema.optional(),
   archivedAt: z.string().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -154,9 +176,9 @@ export const lobbySessionSchema = z.object({
   hostId: z.string().min(1),
   hostName: z.string().min(1),
   mode: z.enum(['direct-ip', 'room-code']),
-  address: z.string().max(120).optional(),
+  address: z.string().max(120).regex(lobbyAddressRegex, 'Enter a valid IPv4, IPv6, or hostname').optional(),
   port: z.number().int().min(1).max(65535).optional(),
-  roomCode: z.string().max(32).optional(),
+  roomCode: z.string().max(32).regex(lobbyRoomCodeRegex, 'Room code must use letters, numbers, dashes, or underscores').optional(),
   maxPlayers: z.number().int().min(2).max(64).default(8),
   note: z.string().max(200).optional(),
   createdAt: z.string().min(1),
@@ -166,9 +188,9 @@ export const lobbySessionSchema = z.object({
 export const hostLobbyInputSchema = z.object({
   gameId: z.string().min(1),
   mode: z.enum(['direct-ip', 'room-code']),
-  address: z.string().max(120).optional(),
+  address: z.string().trim().max(120).regex(lobbyAddressRegex, 'Enter a valid IPv4, IPv6, or hostname').optional(),
   port: z.number().int().min(1).max(65535).optional(),
-  roomCode: z.string().max(32).optional(),
+  roomCode: z.string().trim().max(32).regex(lobbyRoomCodeRegex, 'Room code must use 2–32 letters or numbers').optional(),
   maxPlayers: z.number().int().min(2).max(64).optional(),
   note: z.string().max(200).optional(),
   launchGame: z.boolean().optional(),
@@ -188,15 +210,15 @@ export const jamConfigDocumentSchema = z.object({
 });
 
 export const configRepoRefSchema = z.object({
-  owner: z.string().min(1),
-  repo: z.string().min(1),
-  branch: z.string().min(1).default('main'),
-  filePath: z.string().min(1).default('friday-builds.json'),
+  owner: z.string().regex(githubOwnerRegex, 'Enter a valid GitHub owner'),
+  repo: z.string().regex(githubRepoRegex, 'Enter a valid GitHub repository name'),
+  branch: z.string().min(1).max(200).refine((value) => !/[\0\s~^:?*[\]\\]|\.\./.test(value), 'Enter a valid branch name').default('main'),
+  filePath: z.string().min(1).max(260).regex(safeRelativePathRegex, 'Enter a safe repository file path').default('friday-builds.json'),
 });
 
 export const launcherRepoRefSchema = z.object({
-  owner: z.string().min(1),
-  repo: z.string().min(1),
+  owner: z.string().regex(githubOwnerRegex, 'Enter a valid GitHub owner'),
+  repo: z.string().regex(githubRepoRegex, 'Enter a valid GitHub repository name'),
 });
 
 export const appSettingsSchema = z.object({
@@ -208,6 +230,7 @@ export const appSettingsSchema = z.object({
   syncIntervalMinutes: z.number().int().min(1).max(1440).default(15),
   localProjectFolders: z.record(z.string(), z.string()).default({}),
   launchMinimizesLauncher: z.boolean().default(false),
+  soundEffectsEnabled: z.boolean().default(true),
   demoModeEnabled: z.boolean().default(false),
 });
 
@@ -222,7 +245,7 @@ export const createJamInputSchema = z.object({
   recommendedEngines: z.array(z.string()).default([]),
   developers: z.array(developerSchema).default([]),
   setAsActive: z.boolean().optional(),
-  bannerArtwork: z.string().optional(),
+  bannerArtwork: artworkSourceSchema.optional(),
 });
 
 export const registerGameInputSchema = z.object({
@@ -236,7 +259,7 @@ export const registerGameInputSchema = z.object({
   defaultBranch: z.string().min(1).optional(),
   engine: z.string().min(1),
   status: z.enum(['concept', 'in-progress', 'playable', 'submitted', 'released']).optional(),
-  coverArtwork: z.string().optional(),
+  coverArtwork: artworkSourceSchema.optional(),
   tags: z.array(z.string()).optional(),
 });
 
@@ -275,7 +298,7 @@ export const deployGameBuildInputSchema = z.object({
     .string()
     .min(1)
     .regex(safeRelativePathRegex, 'Executable must be a safe relative path'),
-  coverArtwork: z.string().max(750_000).optional(),
+  coverArtwork: artworkSourceSchema.optional(),
   repoOwner: z.string().min(1).optional(),
   repoName: z.string().min(1).optional(),
 });

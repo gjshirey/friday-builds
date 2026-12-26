@@ -292,6 +292,7 @@ export interface AppSettings {
   syncIntervalMinutes: number;
   localProjectFolders: Record<string, string>;
   launchMinimizesLauncher: boolean;
+  soundEffectsEnabled: boolean;
   demoModeEnabled: boolean;
 }
 

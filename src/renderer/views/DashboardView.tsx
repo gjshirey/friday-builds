@@ -1,5 +1,5 @@
-﻿import { useEffect, useState } from 'react';
-import { Archive, ArrowRight, ArrowUpRight, CalendarPlus, Clock3, Github, Layers, Pencil, Plus, Radio, Star, Upload, Wifi } from 'lucide-react';
+﻿import { useEffect, useMemo, useState } from 'react';
+import { Archive, ArrowRight, ArrowUpRight, CalendarPlus, Clock3, Gamepad2, Github, Layers, Pencil, Play, Plus, Radio, Star, Trophy, Upload, Wifi } from 'lucide-react';
 import type { Jam } from '@shared/types/domain';
 import { getCountdownParts } from '@shared/utils/semver';
 import { ArtworkVisual } from '../components/ArtworkVisual';
@@ -31,7 +31,7 @@ function JamHero({ jam, deploy, vote, openKits, edit, archive }: {
   jam: Jam; deploy: () => void; vote: () => void; openKits: () => void; edit: () => void; archive: () => void;
 }) {
   return <section className="jam-hero" aria-label="This week's theme">
-    <ArtworkVisual source={jam.bannerArtwork} seed={jam.id} className="hero-art" />
+    <ArtworkVisual source={jam.bannerArtwork} seed={jam.id} className="hero-art" detail="hero" />
     <div className="hero-overlay" />
     <div className="weekly-hero-layout">
       <div className="hero-content">
@@ -75,12 +75,32 @@ export function DashboardView({ openGame, openLibrary, openVoting, openKits, ope
   const { data, actions, pending } = useSnapshot();
   const [dialog, setDialog] = useState<'start' | 'edit' | 'archive'>();
   const jam = data.config.jams.find((item) => item.id === data.config.activeJamId && item.status === 'active');
-  const projects = data.config.games.filter((game) => game.jamId === jam?.id);
-  const pastWeeks = data.config.jams.filter((item) => item.status === 'archived' || (jam && item.number < jam.number))
-    .sort((a, b) => b.number - a.number);
+  const projects = useMemo(() => data.config.games.filter((game) => game.jamId === jam?.id), [data.config.games, jam?.id]);
+  const pastWeeks = useMemo(() => data.config.jams.filter((item) => item.status === 'archived' || (jam && item.number < jam.number))
+    .sort((a, b) => b.number - a.number), [data.config.jams, jam]);
   const weekNumber = Math.max(0, ...data.config.jams.map((week) => week.number)) + 1;
   const connected = data.auth.authenticated && data.auth.mode === 'github';
   const close = () => setDialog(undefined);
+
+  const { totalPlaySeconds, lastPlayed } = useMemo(() => {
+    const installedList = Object.values(data.installedGames);
+    let total = 0;
+    let latest: { gameId: string; lastPlayedAt: string; playTimeSeconds: number } | undefined;
+    for (const item of installedList) {
+      total += item.playTimeSeconds;
+      if (item.lastPlayedAt && (!latest || item.lastPlayedAt > latest.lastPlayedAt)) {
+        latest = { gameId: item.gameId, lastPlayedAt: item.lastPlayedAt, playTimeSeconds: item.playTimeSeconds };
+      }
+    }
+    const game = latest ? data.config.games.find((g) => g.id === latest.gameId) : undefined;
+    return {
+      totalPlaySeconds: total,
+      lastPlayed: game && latest ? { game, playTimeSeconds: latest.playTimeSeconds } : undefined,
+    };
+  }, [data.installedGames, data.config.games]);
+  const totalMinutes = Math.floor(totalPlaySeconds / 60);
+  const lastPlayedRunning = Boolean(lastPlayed && data.runningGames.some((s) => s.gameId === lastPlayed.game.id));
+  const showPulse = data.config.games.length > 0 || data.config.jams.length > 0;
 
   return <>
     <PageHeading title="This Week" action={data.config.games.length > 0 && <Button variant="secondary" onClick={() => openHostLobby()}><Wifi /> Host Lobby</Button>} />
@@ -98,7 +118,7 @@ export function DashboardView({ openGame, openLibrary, openVoting, openKits, ope
     </ErrorBanner>}
     {jam ? <JamHero jam={jam} deploy={() => openDeploy(jam.id)} vote={() => openVoting(jam.id)} openKits={openKits} edit={() => setDialog('edit')} archive={() => setDialog('archive')} />
       : <section className="jam-hero jam-hero--empty" aria-label="Start a week">
-        <ArtworkVisual seed="friday-builds-week" className="hero-art" />
+        <ArtworkVisual seed="friday-builds-week" className="hero-art" detail="hero" />
         <div className="hero-overlay" />
         <div className="hero-content">
           <div className="hero-kicker"><Radio size={15} /> This Week’s Theme</div>
@@ -110,6 +130,27 @@ export function DashboardView({ openGame, openLibrary, openVoting, openKits, ope
           </div>
         </div>
       </section>}
+    {showPulse && <section className="panel jam-pulse-bar" aria-label="Launcher stats and quick launch">
+      <div className="jam-stats">
+        <div className="jam-stat"><Trophy size={14} /><span><strong>{data.config.jams.length}</strong> {data.config.jams.length === 1 ? 'Week' : 'Weeks'}</span></div>
+        <div className="jam-stat"><Gamepad2 size={14} /><span><strong>{data.config.games.length}</strong> {data.config.games.length === 1 ? 'Game' : 'Games'} shipped</span></div>
+        <div className="jam-stat"><Star size={14} /><span><strong>{data.config.votes.length}</strong> {data.config.votes.length === 1 ? 'Vote' : 'Votes'} cast</span></div>
+        {totalMinutes > 0 && <div className="jam-stat"><Clock3 size={14} /><span><strong>{totalMinutes >= 60 ? `${(totalMinutes / 60).toFixed(1)}h` : `${totalMinutes}m`}</strong> played</span></div>}
+      </div>
+      {lastPlayed && <div className="jump-back-in">
+        <span className="muted">Jump back in:</span>
+        <button type="button" className="text-button jump-back-title" onClick={() => openGame(lastPlayed.game.id)}>{lastPlayed.game.title}</button>
+        <Button
+          size="small"
+          variant={lastPlayedRunning ? 'secondary' : 'play'}
+          busy={pending.has('launch:' + lastPlayed.game.id)}
+          disabled={lastPlayedRunning}
+          onClick={() => void actions.launch(lastPlayed.game.id)}
+        >
+          <Play /> {lastPlayedRunning ? 'Running' : 'Play'}
+        </Button>
+      </div>}
+    </section>}
     {jam && <section className="week-entries">
       <div className="section-heading">
         <h2>This Week’s Entries <span className="section-count">{projects.length}</span></h2>

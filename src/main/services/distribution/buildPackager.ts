@@ -165,6 +165,9 @@ export async function inspectBuildSource(sourcePath: string): Promise<InspectBui
 }
 
 function htmlLauncher(executable: string, gameId: string, version: string) {
+  if (/["\r\n\0&|<>^!]/.test(executable)) {
+    throw new Error('HTML entry path contains characters not supported by the Windows launcher');
+  }
   const htmlPath = executable.replace(/\//g, '\\').replace(/%/g, '%%');
   return [
     '@echo off',

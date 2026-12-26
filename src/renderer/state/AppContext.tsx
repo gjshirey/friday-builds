@@ -6,7 +6,8 @@ import type {
   UpdateGameInput, UpdateJamInput,
 } from '@shared/types/domain';
 import { getClient, isPreview } from '../api/client';
-import { isActiveDownload, messageFromError } from './presentation';
+import { playSfx, setSoundEnabled, type SfxKind } from '../utils/sfx';
+import { isActiveDownload, messageFromError, voterIdFor } from './presentation';
 
 export interface Notice {
   id: number;
@@ -15,19 +16,19 @@ export interface Notice {
 }
 
 type SnapshotUpdate = (snapshot: AppBootstrapData) => AppBootstrapData;
-type Execute = <T>(key: string, work: () => Promise<T>, options?: { success?: string; reportError?: (message: string) => boolean }) => Promise<T | undefined>;
+type Execute = <T>(key: string, work: () => Promise<T>, options?: { success?: string; sfx?: SfxKind; reportError?: (message: string) => boolean }) => Promise<T | undefined>;
 
 function createActions(
   api: ReturnType<typeof getClient>, apply: (change: SnapshotUpdate) => void, execute: Execute,
   notify: (message: string, tone?: Notice['tone']) => void, cancelledInstalls: Set<string>,
   setInstallError: (gameId: string, error: string | null) => void,
 ) {
-  async function saveConfig(key: string, work: () => Promise<JamConfigDocument>, success: string) {
+  async function saveConfig(key: string, work: () => Promise<JamConfigDocument>, success: string, sfx?: SfxKind) {
     return execute(key, async () => {
       const config = await work();
       apply((snapshot) => ({ ...snapshot, config }));
       return config;
-    }, { success });
+    }, { success, sfx });
   }
   async function saveSettings(work: () => Promise<AppSettings>) {
     const settings = await work();
@@ -68,17 +69,17 @@ function createActions(
     archiveJam: (id: string) => saveConfig('archive:' + id, () => api.jam.archiveJam(id), 'Week archived. Its games are in the Library.'),
     updateGame: (input: UpdateGameInput) => saveConfig('edit:' + input.gameId, () => api.jam.updateGame(input), 'Workspace saved.'),
     addDevlog: (input: AddDevlogInput) => saveConfig('devlog:' + input.gameId, () => api.jam.addDevlog(input), 'Devlog posted.'),
-    castGameVote: (input: CastGameVoteInput) => saveConfig('vote:' + input.gameId, () => api.voting.castGameVote(input), 'Vote saved.'),
-    suggestTheme: (input: SuggestThemeInput) => saveConfig('suggest-theme', () => api.voting.suggestTheme(input), 'Theme pitched.'),
-    toggleThemeVote: (id: string) => saveConfig('theme-vote:' + id, () => api.voting.toggleThemeVote(id), ''),
+    castGameVote: (input: CastGameVoteInput) => saveConfig('vote:' + input.gameId, () => api.voting.castGameVote(input), 'Vote saved.', 'vote'),
+    suggestTheme: (input: SuggestThemeInput) => saveConfig('suggest-theme', () => api.voting.suggestTheme(input), 'Theme pitched.', 'vote'),
+    toggleThemeVote: (id: string) => saveConfig('theme-vote:' + id, () => api.voting.toggleThemeVote(id), '', 'vote'),
     removeThemeNomination: (id: string) => saveConfig('theme-vote:' + id, () => api.voting.removeThemeNomination(id), 'Theme removed.'),
-    revealJamResults: (jamId: string) => saveConfig('reveal:' + jamId, () => api.voting.revealResults(jamId), 'Voting results revealed!'),
+    revealJamResults: (jamId: string) => saveConfig('reveal:' + jamId, () => api.voting.revealResults(jamId), 'Voting results revealed!', 'reveal'),
     getNetworkInfo: () => api.lobbies.getNetworkInfo(),
     openLobby: (input: HostLobbyInput) => execute('lobby-open', async () => {
       const result = await api.lobbies.open(input);
       apply((snapshot) => ({ ...snapshot, config: result.config }));
       return result;
-    }, { success: 'Live lobby opened! Friends can now join.' }),
+    }, { success: 'Live lobby opened! Friends can now join.', sfx: 'lobby' }),
     closeLobby: (lobbyId: string) => saveConfig('lobby-close:' + lobbyId, () => api.lobbies.close(lobbyId), 'Lobby closed.'),
     joinLobby: (lobbyId: string) => execute('lobby-join:' + lobbyId, () => api.lobbies.join(lobbyId), { success: 'Joining lobby…' }),
     selectFolder: () => api.app.selectFolder('Choose your game build folder'),
@@ -89,7 +90,7 @@ function createActions(
       const result = await api.deploy.publishBuild(input);
       apply((snapshot) => ({ ...snapshot, config: result.config }));
       return result;
-    }, { success: 'Build published.', reportError: (message) => { onError(message); return false; } }),
+    }, { success: 'Build published.', sfx: 'deploy', reportError: (message) => { onError(message); return false; } }),
     refreshGame: (id: string) => execute('refresh:' + id, async () => {
       const game = await api.jam.refreshGameActivity(id);
       apply((snapshot) => ({
@@ -147,6 +148,7 @@ function createActions(
       return installed;
     }, {
       success: 'Build installed.',
+      sfx: 'install',
       reportError: (message) => {
         if (cancelledInstalls.delete(id) || /\bcancell?ed\b/i.test(message)) return false;
         setInstallError(id, message);
@@ -246,6 +248,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
   const apply = useCallback((change: SnapshotUpdate) => setData((previous) => previous ? change(previous) : previous), []);
+  const seenLobbyIds = useRef<Set<string> | null>(null);
+  const currentVoterId = useRef<string>('local-player');
+
+  useEffect(() => {
+    setSoundEnabled(data?.settings.soundEffectsEnabled ?? true);
+    if (data) currentVoterId.current = voterIdFor(data.auth);
+  }, [data]);
 
   useEffect(() => {
     let live = true;
@@ -258,7 +267,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else earlyEvents.push(change);
     };
     const unsubscribers = [
-      api.events.onConfigUpdated((config) => applyEvent((snapshot) => ({ ...snapshot, config }))),
+      api.events.onConfigUpdated((config) => {
+        if (seenLobbyIds.current) {
+          for (const lobby of config.lobbies ?? []) {
+            if (!seenLobbyIds.current.has(lobby.id) && lobby.hostId !== currentVoterId.current) {
+              notify(`${lobby.hostName} opened a Live Lobby for ${lobby.gameTitle}!`, 'info');
+              playSfx('lobby');
+            }
+          }
+          seenLobbyIds.current = new Set((config.lobbies ?? []).map((lobby) => lobby.id));
+        }
+        applyEvent((snapshot) => ({ ...snapshot, config }));
+      }),
       api.events.onSyncStatusChanged((syncStatus) => applyEvent((snapshot) => ({ ...snapshot, syncStatus }))),
       api.events.onLauncherUpdateChanged((launcherUpdate) => applyEvent((snapshot) => ({ ...snapshot, launcherUpdate }))),
       api.events.onRunningGamesChanged((runningGames) => {
@@ -307,6 +327,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready = true;
       const next = earlyEvents.reduce((current, change) => change(current), snapshot);
       knownRunning = next.runningGames;
+      seenLobbyIds.current = new Set((next.config.lobbies ?? []).map((lobby) => lobby.id));
+      currentVoterId.current = voterIdFor(next.auth);
       setData(next);
     }).catch((error: unknown) => {
       if (live) setBootError(messageFromError(error));
@@ -330,6 +352,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPending(new Set(inFlight.current));
     try {
       const result = await work();
+      if (options?.sfx) playSfx(options.sfx);
       if (options?.success) notify(options.success);
       return result;
     } catch (error) {

@@ -1,6 +1,6 @@
 {
   "name": "friday-builds",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Friday Builds — Private desktop game jam launcher powered by GitHub",
   "author": "Friday Builds",
   "license": "MIT",
@@ -38,6 +38,7 @@
     "eslint-plugin-react-hooks": "^5.1.0",
     "globals": "^15.14.0",
     "postcss": "^8.5.2",
+    "resedit": "^3.1.1",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.3",
     "typescript-eslint": "^8.24.1",

@@ -1,12 +1,15 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Archive, ArrowUp, CalendarPlus, Check, Copy, Eye, EyeOff, Lightbulb, Pencil, Plus, Star, Trash2, Trophy } from 'lucide-react';
+import { Archive, ArrowUp, CalendarPlus, Check, Copy, Crown, Dices, Eye, EyeOff, Lightbulb, MessageSquareQuote, Pencil, Plus, Star, Trash2, Trophy } from 'lucide-react';
 import type { GameProject, GameVote, Jam, ThemeNomination, VoteCategory } from '@shared/types/domain';
 import { ArtworkVisual } from '../components/ArtworkVisual';
+import { ConfettiBurst } from '../components/ConfettiBurst';
 import { ArchiveWeekModal, WeekForm } from '../components/JamModals';
 import { Button, EmptyState, Field, PageHeading, StatusPill } from '../components/ui';
 import { useSnapshot } from '../state/AppContext';
 import { findDeveloper, leadingGames, voteCategories, voterIdFor, voterNameFor } from '../state/presentation';
+import { playSfx } from '../utils/sfx';
+import { rollRandomTheme } from '../utils/themeIdeas';
 
 const starValues = [1, 2, 3, 4, 5];
 const emptyScores = { overall: 0, theme: 0, fun: 0, art: 0 };
@@ -34,8 +37,13 @@ function formatDiscordRecap(jam: Jam, games: GameProject[], votes: GameVote[]) {
   return lines.join('\n');
 }
 
-function Standings({ jam, games, votes, revealed }: { jam: Jam; games: GameProject[]; votes: GameVote[]; revealed: boolean }) {
+function Standings({ jam, games, votes, revealed, onRevealed }: {
+  jam: Jam; games: GameProject[]; votes: GameVote[]; revealed: boolean; onRevealed: () => void;
+}) {
   const { actions, pending, notify } = useSnapshot();
+  const overallLeaders = useMemo(() => revealed ? leadingGames(games, votes, 'overall') : [], [revealed, games, votes]);
+  const highlights = useMemo(() => votes.filter((v) => v.comment?.trim()).slice(0, 6), [votes]);
+
   if (!revealed) {
     return <section className="panel blind-banner">
       <div className="blind-copy">
@@ -45,7 +53,9 @@ function Standings({ jam, games, votes, revealed }: { jam: Jam; games: GameProje
           <p className="muted">{votes.length} {votes.length === 1 ? 'ballot' : 'ballots'} cast so far. Other players’ scores stay hidden until you reveal winners or archive the week.</p>
         </div>
       </div>
-      <Button variant="primary" size="small" busy={pending.has('reveal:' + jam.id)} onClick={() => void actions.revealJamResults(jam.id)}>
+      <Button variant="primary" size="small" busy={pending.has('reveal:' + jam.id)} onClick={async () => {
+        if (await actions.revealJamResults(jam.id)) onRevealed();
+      }}>
         <Eye /> Reveal Winners
       </Button>
     </section>;
@@ -65,6 +75,14 @@ function Standings({ jam, games, votes, revealed }: { jam: Jam; games: GameProje
       <div><h2><Trophy size={18} /> Category Standings</h2><p>{votes.length} {votes.length === 1 ? 'ballot' : 'ballots'} revealed</p></div>
       <Button size="small" variant="secondary" onClick={() => void copyRecap()}><Copy /> Copy Recap for Discord</Button>
     </div>
+    {overallLeaders.length > 0 && <div className="champion-spotlight">
+      <span className="champion-badge"><Crown size={18} /></span>
+      <div>
+        <small>{overallLeaders.length > 1 ? 'Co-Champions · Week #' + jam.number : 'Week #' + jam.number + ' Champion'}</small>
+        <strong>{overallLeaders.map(({ game }) => game.title).join(' & ')}</strong>
+      </div>
+      <StatusPill tone="amber"><Star size={12} fill="currentColor" /> {overallLeaders[0].average.toFixed(1)} / 5</StatusPill>
+    </div>}
     <div className="standings-grid">{voteCategories.map(({ key, award }) => {
       const leaders = leadingGames(games, votes, key);
       if (!leaders.length) return null;
@@ -74,6 +92,19 @@ function Standings({ jam, games, votes, revealed }: { jam: Jam; games: GameProje
         <span><Star size={13} fill="currentColor" /> {leaders[0].average.toFixed(1)} / 5{leaders.length > 1 ? ' · Tie' : ''}</span>
       </div>;
     })}</div>
+    {highlights.length > 0 && <div className="voter-highlights">
+      <h3><MessageSquareQuote size={15} /> Voter Highlights</h3>
+      <ul>
+        {highlights.map((note) => {
+          const title = games.find((g) => g.id === note.gameId)?.title ?? note.gameId;
+          return <li key={note.voterId + ':' + note.gameId}>
+            <strong>{title}</strong>
+            <span>“{note.comment!.trim()}”</span>
+            <small>— {note.voterName}</small>
+          </li>;
+        })}
+      </ul>
+    </div>}
   </section>;
 }
 
@@ -149,10 +180,17 @@ function ThemeBallot({ voterId, voterName, startWeek }: { voterId: string; voter
   const { data, actions, pending } = useSnapshot();
   const [title, setTitle] = useState('');
   const [pitch, setPitch] = useState('');
-  const ranked = [...data.config.themeNominations].sort((a, b) => b.voterIds.length - a.voterIds.length
-    || a.createdAt.localeCompare(b.createdAt) || a.title.localeCompare(b.title));
+  const ranked = useMemo(() => [...data.config.themeNominations].sort((a, b) => b.voterIds.length - a.voterIds.length
+    || a.createdAt.localeCompare(b.createdAt) || a.title.localeCompare(b.title)), [data.config.themeNominations]);
   const top = ranked[0];
   const suggesting = pending.has('suggest-theme');
+
+  function rollIdea() {
+    const idea = rollRandomTheme(title);
+    setTitle(idea.title);
+    setPitch(idea.pitch);
+    playSfx('roll');
+  }
 
   async function suggest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -164,7 +202,10 @@ function ThemeBallot({ voterId, voterName, startWeek }: { voterId: string; voter
 
   return <div className="ballot-layout">
     <section className="panel theme-pitch">
-      <h2><Lightbulb size={19} /> Pitch a Theme</h2>
+      <div className="section-heading">
+        <h2><Lightbulb size={19} /> Pitch a Theme</h2>
+        <Button size="small" variant="ghost" disabled={suggesting} onClick={rollIdea} title="Roll a random jam theme"><Dices /> Roll Idea</Button>
+      </div>
       <form className="stack" onSubmit={suggest}>
         <Field label="Title"><input required minLength={2} maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
         <Field label="Pitch" hint="Optional."><textarea rows={3} maxLength={400} value={pitch} onChange={(event) => setPitch(event.target.value)} /></Field>
@@ -209,16 +250,18 @@ export function VotingView({ initialWeek, gameId, themeBallot, onWeekStarted }: 
   const { data } = useSnapshot();
   const [tab, setTab] = useState<'games' | 'themes'>(themeBallot ? 'themes' : 'games');
   const [weekId, setWeekId] = useState(initialWeek);
+  const [celebrating, setCelebrating] = useState(false);
   const [dialog, setDialog] = useState<{ type: 'create'; theme?: ThemeNomination } | { type: 'edit' | 'archive'; jam: Jam }>();
-  const weeks = [...data.config.jams].sort((a, b) => b.number - a.number);
+  const weeks = useMemo(() => [...data.config.jams].sort((a, b) => b.number - a.number), [data.config.jams]);
   const jam = weeks.find((item) => item.id === (weekId ?? data.config.activeJamId)) ?? weeks[0];
-  const projects = data.config.games.filter((game) => game.jamId === jam?.id);
-  const votes = data.config.votes.filter((vote) => vote.jamId === jam?.id);
+  const projects = useMemo(() => data.config.games.filter((game) => game.jamId === jam?.id), [data.config.games, jam?.id]);
+  const votes = useMemo(() => data.config.votes.filter((vote) => vote.jamId === jam?.id), [data.config.votes, jam?.id]);
   const voter = voterIdFor(data.auth);
   const voterName = voterNameFor(data.auth);
   const close = () => setDialog(undefined);
 
   return <>
+    {celebrating && <ConfettiBurst onDone={() => setCelebrating(false)} />}
     <PageHeading title="Voting" />
     <div className="filter-tabs voting-tabs" role="group" aria-label="Ballot type">
       <button type="button" aria-pressed={tab === 'games'} className={tab === 'games' ? 'active' : undefined} onClick={() => setTab('games')}>Game Voting</button>
@@ -237,7 +280,7 @@ export function VotingView({ initialWeek, gameId, themeBallot, onWeekStarted }: 
             <Button size="small" onClick={() => setDialog({ type: 'archive', jam })}><Archive /> Archive Week</Button>
           </div>}
         </div>
-        <Standings jam={jam} games={projects} votes={votes} revealed={jam.status === 'archived' || Boolean(jam.votingRevealed)} />
+        <Standings jam={jam} games={projects} votes={votes} revealed={jam.status === 'archived' || Boolean(jam.votingRevealed)} onRevealed={() => setCelebrating(true)} />
         {projects.length ? <div className="ratings-list">{projects.map((game) => <RatingCard key={voter + ':' + game.id} game={game} voterId={voter} selected={game.id === gameId} revealed={jam.status === 'archived' || Boolean(jam.votingRevealed)} />)}</div>
           : <EmptyState icon={<Star />} title="No games to rate yet">Entries appear here as builds are published.</EmptyState>}
       </> : <EmptyState icon={<Star />} title="No weeks to vote on" action={<Button variant="primary" onClick={() => setDialog({ type: 'create' })}><CalendarPlus /> Start Week #1</Button>} />}

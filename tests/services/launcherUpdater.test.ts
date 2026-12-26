@@ -26,6 +26,7 @@ describe('LauncherUpdaterService', () => {
     syncIntervalMinutes: 15,
     localProjectFolders: {},
     launchMinimizesLauncher: false,
+    soundEffectsEnabled: true,
     demoModeEnabled: false,
   };
 
@@ -187,5 +188,56 @@ describe('LauncherUpdaterService', () => {
     await expect(updater.downloadAndInstall()).rejects.toThrow(/checksum mismatch/i);
     expect(launchInstaller).not.toHaveBeenCalled();
     expect(updater.getState().phase).toBe('error');
+  });
+
+  it('refuses launcher updates pointing to untrusted non-GitHub hosts', async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => Response.json([
+      {
+        id: 3,
+        tag_name: 'v0.4.0',
+        name: 'Friday Builds v0.4.0',
+        body: '',
+        draft: false,
+        prerelease: false,
+        published_at: '2026-12-26T12:00:00Z',
+        html_url: 'https://github.com/gjshirey/friday-builds/releases/tag/v0.4.0',
+        assets: [
+          {
+            id: 30,
+            name: 'Friday Builds-Setup-0.4.0.exe',
+            size: installerPayload.length,
+            url: 'https://evil.example.com/setup.exe',
+            browser_download_url: 'https://evil.example.com/setup.exe',
+            digest: `sha256:${installerSha}`,
+          },
+        ],
+      },
+    ]));
+    const updater = new LauncherUpdaterService({
+      currentVersion: '0.3.0',
+      updatesDir,
+      ...makeStores(),
+      fetchImpl,
+    });
+    const state = await updater.checkForUpdates();
+    expect(state.phase).toBe('error');
+    expect(state.error).toMatch(/untrusted download URL/i);
+  });
+
+  it('cleans up stale installer binaries and partial downloads on startup', async () => {
+    const { mkdir, readdir, writeFile } = await import('node:fs/promises');
+    await mkdir(updatesDir, { recursive: true });
+    await writeFile(path.join(updatesDir, 'Friday-Builds-Setup-0.2.0.exe'), 'old');
+    await writeFile(path.join(updatesDir, 'Friday-Builds-Setup-0.4.0.exe'), 'current');
+    await writeFile(path.join(updatesDir, 'Friday-Builds-Setup-0.5.0.exe'), 'newer');
+    await writeFile(path.join(updatesDir, 'Friday-Builds-Setup-0.4.0.exe.abc.part'), 'partial');
+
+    const updater = new LauncherUpdaterService({
+      currentVersion: '0.4.0',
+      updatesDir,
+      ...makeStores(),
+    });
+    await updater.cleanupStaleUpdates();
+    expect(await readdir(updatesDir)).toEqual(['Friday-Builds-Setup-0.5.0.exe']);
   });
 });

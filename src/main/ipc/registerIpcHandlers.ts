@@ -7,7 +7,8 @@ import type { IBuildDistributionService, ILauncherUpdaterService, IStarterKitSer
 import { IPC_CHANNELS as channels } from '@shared/ipc/channels';
 import {
   addDevlogInputSchema, appSettingsSchema, castGameVoteInputSchema, createJamInputSchema, deployGameBuildInputSchema,
-  gameProjectSchema, hostLobbyInputSchema, jamSchema, registerGameInputSchema, scaffoldStarterKitInputSchema, suggestThemeInputSchema,
+  gameProjectSchema, hostLobbyInputSchema, jamSchema, lobbyAddressRegex, lobbyRoomCodeRegex, registerGameInputSchema,
+  scaffoldStarterKitInputSchema, suggestThemeInputSchema,
 } from '@shared/schemas';
 import type { AuthSession, NetworkHints, PathActionResult, SelectedImageFile } from '@shared/types/domain';
 import { isSafeGameId } from '../services/distribution/installPaths';
@@ -54,6 +55,25 @@ async function authOperation<T>(operation: () => Promise<T>, failure: string): P
   } catch {
     throw new Error(failure);
   }
+}
+
+const MAX_COVER_SOURCE_BYTES = 25 * 1024 * 1024;
+
+function sanitizeLaunchArg(value: string, fallback: string): string {
+  const cleaned = value.replace(/[\0\r\n\t"%&|<>^`]/g, '').trim().slice(0, 48);
+  return cleaned && !cleaned.startsWith('-') ? cleaned : fallback;
+}
+
+function assertSafeLobbyAddress(address: string): string {
+  const trimmed = address.trim();
+  if (!lobbyAddressRegex.test(trimmed)) throw new Error('Lobby address contains invalid characters.');
+  return trimmed;
+}
+
+function assertSafeLobbyRoomCode(roomCode: string): string {
+  const trimmed = roomCode.trim().toUpperCase();
+  if (!lobbyRoomCodeRegex.test(trimmed)) throw new Error('Lobby room code contains invalid characters.');
+  return trimmed;
 }
 
 function detectNetworkHints(): NetworkHints {
@@ -132,6 +152,10 @@ export function registerIpcHandlers({
       });
       if (result.canceled || !result.filePaths[0]) return null;
       const filePath = result.filePaths[0];
+      const fileInfo = await stat(filePath);
+      if (!fileInfo.isFile() || fileInfo.size > MAX_COVER_SOURCE_BYTES) {
+        throw new Error('Image file must be under 25 MB.');
+      }
       const img = nativeImage.createFromPath(filePath);
       if (img.isEmpty()) throw new Error('Could not read the selected image file.');
       const size = img.getSize();
@@ -201,16 +225,18 @@ export function registerIpcHandlers({
       const result = await jamService.openLobby(input);
       if (input.launchGame !== false && await installedGamesStore.get(result.lobby.gameId)) {
         const session = await authService.getSession();
-        const playerName = session.user?.name || session.user?.login || 'Host';
+        const playerName = sanitizeLaunchArg(session.user?.name || session.user?.login || 'Host', 'Host');
+        const safeRoomCode = result.lobby.roomCode ? assertSafeLobbyRoomCode(result.lobby.roomCode) : undefined;
         const extraEnv: Record<string, string> = {
           FRIDAY_BUILDS_MODE: 'host',
           FRIDAY_BUILDS_PLAYER_NAME: playerName,
           ...(result.lobby.port ? { FRIDAY_BUILDS_JOIN_PORT: String(result.lobby.port) } : {}),
-          ...(result.lobby.roomCode ? { FRIDAY_BUILDS_ROOM_CODE: result.lobby.roomCode } : {}),
+          ...(safeRoomCode ? { FRIDAY_BUILDS_ROOM_CODE: safeRoomCode } : {}),
         };
         const extraArgs = [
           '--host',
           ...(result.lobby.port ? [`--port=${result.lobby.port}`] : []),
+          ...(safeRoomCode ? [`--room=${safeRoomCode}`] : []),
           `--name=${playerName}`,
         ];
         await distribution.launchGame(result.lobby.gameId, { extraEnv, extraArgs }).catch(() => undefined);
@@ -225,17 +251,20 @@ export function registerIpcHandlers({
       if (!lobby) throw new Error('This lobby is no longer open.');
       const { launchMinimizesLauncher } = await settingsStore.get();
       const auth = await authService.getSession();
-      const playerName = auth.user?.name || auth.user?.login || 'Player';
+      const playerName = sanitizeLaunchArg(auth.user?.name || auth.user?.login || 'Player', 'Player');
+      const safeAddress = lobby.address ? assertSafeLobbyAddress(lobby.address) : undefined;
+      const safePort = lobby.port && Number.isInteger(lobby.port) && lobby.port >= 1 && lobby.port <= 65535 ? lobby.port : 7777;
+      const safeRoomCode = lobby.roomCode ? assertSafeLobbyRoomCode(lobby.roomCode) : undefined;
       const extraEnv: Record<string, string> = {
         FRIDAY_BUILDS_MODE: 'join',
         FRIDAY_BUILDS_PLAYER_NAME: playerName,
-        ...(lobby.address ? { FRIDAY_BUILDS_JOIN_ADDRESS: lobby.address } : {}),
-        ...(lobby.port ? { FRIDAY_BUILDS_JOIN_PORT: String(lobby.port) } : {}),
-        ...(lobby.roomCode ? { FRIDAY_BUILDS_ROOM_CODE: lobby.roomCode } : {}),
+        ...(safeAddress ? { FRIDAY_BUILDS_JOIN_ADDRESS: safeAddress } : {}),
+        ...(safeAddress ? { FRIDAY_BUILDS_JOIN_PORT: String(safePort) } : {}),
+        ...(safeRoomCode ? { FRIDAY_BUILDS_ROOM_CODE: safeRoomCode } : {}),
       };
       const extraArgs = [
-        ...(lobby.address ? [`--join=${lobby.address}:${lobby.port ?? 7777}`, `-FridayJoin=${lobby.address}:${lobby.port ?? 7777}`] : []),
-        ...(lobby.roomCode ? [`--room=${lobby.roomCode}`] : []),
+        ...(safeAddress ? [`--join=${safeAddress}:${safePort}`, `-FridayJoin=${safeAddress}:${safePort}`] : []),
+        ...(safeRoomCode ? [`--room=${safeRoomCode}`] : []),
         `--name=${playerName}`,
       ];
       const session = await distribution.launchGame(lobby.gameId, { extraEnv, extraArgs });

@@ -39,7 +39,10 @@ async function openHttp(input: string, headers: Headers, signal?: AbortSignal) {
       await response.body?.cancel();
       if (!location || hops === 10) throw new Error('Invalid build download redirect chain');
       const next = httpUrl(location, url);
-      if (next.host !== url.host || (url.protocol === 'https:' && next.protocol === 'http:')) {
+      if (url.protocol === 'https:' && next.protocol !== 'https:') {
+        throw new Error('Build download refused an insecure HTTPS-to-HTTP redirect');
+      }
+      if (next.host !== url.host) {
         headers.delete('Authorization');
       }
       url = next;

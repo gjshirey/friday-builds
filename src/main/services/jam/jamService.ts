@@ -174,7 +174,11 @@ export class JamService implements IJamBackendService {
   }
 
   syncAll(force = false): Promise<SyncResult> {
-    return this.operations.run(async () => this.sync(await this.getContext(), force));
+    return this.operations.run(async () => this.sync(await this.getContext(), force, false));
+  }
+
+  pollRemote(): Promise<SyncResult> {
+    return this.operations.run(async () => this.sync(await this.getContext(), false, true));
   }
 
   createJam(input: CreateJamInput): Promise<JamConfigDocument> {
@@ -436,9 +440,10 @@ export class JamService implements IJamBackendService {
     return { config, syncStatus };
   }
 
-  private async sync(context: Context, force: boolean): Promise<SyncResult> {
+  private async sync(context: Context, force: boolean, lightPoll = false): Promise<SyncResult> {
     if (context.source === 'demo') {
       const demo = await this.loadDemo();
+      if (lightPoll) return { config: localFolders(demo.config, context.settings.localProjectFolders), syncStatus: this.getSyncStatus() };
       const syncStatus: SyncStatus = { state: 'success', lastSyncedAt: new Date().toISOString(), source: 'demo' };
       await this.cache.saveDemo(demo.config, syncStatus);
       return this.finishSync(demo.config, syncStatus, context.settings);
@@ -446,12 +451,14 @@ export class JamService implements IJamBackendService {
 
     const cached = await this.cache.getGitHub(context.key);
     const lastSyncedAt = cached?.syncStatus.lastSyncedAt ?? null;
-    if (!force && cached?.syncStatus.state === 'success' && lastSyncedAt
+    if (!force && !lightPoll && cached?.syncStatus.state === 'success' && lastSyncedAt
       && Date.now() - Date.parse(lastSyncedAt) < context.settings.syncIntervalMinutes * 60_000) {
       return this.finishSync(cached.activity, cached.syncStatus, context.settings);
     }
 
-    this.setSyncStatus({ state: 'syncing', source: 'github', lastSyncedAt });
+    if (!lightPoll) {
+      this.setSyncStatus({ state: 'syncing', source: 'github', lastSyncedAt });
+    }
     let remote;
     try {
       remote = await this.readRemote(context, cached);
@@ -466,22 +473,44 @@ export class JamService implements IJamBackendService {
           return this.finishSync(emptyConfig(), syncStatus, context.settings);
         }
       }
+      if (lightPoll && cached) {
+        return { config: localFolders(cached.activity, context.settings.localProjectFolders), syncStatus: this.getSyncStatus() };
+      }
       const syncStatus: SyncStatus = { state: 'error', source: 'cache', lastSyncedAt, error: message(error) };
       if (cached) await this.cache.saveGitHub(context.key, { ...cached, syncStatus }, cached.etag);
       return this.finishSync(cached?.activity ?? emptyConfig(), syncStatus, context.settings);
     }
 
+    // Lightweight ETag poll: if friday-builds.json returned 304 Not Modified, skip per-game GitHub API fan-out!
+    if (lightPoll && remote.notModified && cached) {
+      return { config: localFolders(cached.activity, context.settings.localProjectFolders), syncStatus: this.getSyncStatus() };
+    }
+
     const activity = withCachedActivity(remote.config, cached?.activity);
+    const previousGames = new Map((cached?.activity.games ?? []).map((game) => [game.id, game]));
+    const staleFullRefresh = !lastSyncedAt || (Date.now() - Date.parse(lastSyncedAt) >= context.settings.syncIntervalMinutes * 60_000);
+    const shouldRefreshGame = (game: GameProject) => {
+      if (force || !lightPoll || staleFullRefresh) return true;
+      const previous = previousGames.get(game.id);
+      return !previous || !sameRepository(game, previous);
+    };
+
     let activityError: string | undefined;
-    for (let index = 0; index < activity.games.length; index += 4) {
-      const batch = await Promise.all(activity.games.slice(index, index + 4).map((game) => this.gameActivity(game, context.token, context.ref)));
-      activity.games.splice(index, batch.length, ...batch.map((entry) => entry.game));
+    const toRefresh = activity.games
+      .map((game, index) => ({ game, index }))
+      .filter(({ game }) => shouldRefreshGame(game));
+    for (let offset = 0; offset < toRefresh.length; offset += 4) {
+      const chunk = toRefresh.slice(offset, offset + 4);
+      const batch = await Promise.all(chunk.map(({ game }) => this.gameActivity(game, context.token, context.ref)));
+      chunk.forEach(({ index }, batchIndex) => {
+        activity.games[index] = batch[batchIndex].game;
+      });
       activityError ??= batch.find((entry) => entry.error)?.error;
     }
     const syncStatus: SyncStatus = activityError
       ? { state: 'error', source: 'github', lastSyncedAt, error: activityError }
       : { state: 'success', source: 'github', lastSyncedAt: new Date().toISOString() };
-    await this.cache.saveGitHub(context.key, { ...remote, activity, syncStatus }, remote.etag);
+    await this.cache.saveGitHub(context.key, { config: remote.config, sha: remote.sha, activity, syncStatus }, remote.etag);
     return this.finishSync(activity, syncStatus, context.settings);
   }
 
@@ -489,11 +518,11 @@ export class JamService implements IJamBackendService {
     const file = await this.github.getConfigFile(context.ref, context.token, cached?.etag);
     if (file.notModified) {
       if (!cached) throw new GitHubApiError('GitHub returned an unchanged config without a local copy.', 304);
-      return { config: cached.config, sha: cached.sha, etag: file.etag };
+      return { config: cached.config, sha: cached.sha, etag: file.etag, notModified: true };
     }
     try {
       const config = jamConfigDocumentSchema.parse(JSON.parse(file.contentJson));
-      return { config, sha: file.sha, etag: file.etag };
+      return { config, sha: file.sha, etag: file.etag, notModified: false };
     } catch {
       throw new GitHubApiError('The GitHub config file is invalid. Check its JSON and Friday Builds schema.', 200);
     }

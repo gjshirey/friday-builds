@@ -9,6 +9,7 @@ import { formatBytes } from '@shared/utils/semver';
 import { Button, ErrorBanner, Field, PageHeading, ProgressBar, StatusPill } from '../components/ui';
 import { useSnapshot } from '../state/AppContext';
 import { dateLabel, messageFromError } from '../state/presentation';
+import { playSfx, setSoundEnabled } from '../utils/sfx';
 
 interface DeviceAttempt {
   clientId: string;
@@ -289,6 +290,15 @@ export function SettingsView() {
         <div className="settings-row">
           <div><strong>Minimize when a game starts</strong><p>Keep the launcher in the taskbar during play.</p></div>
           <label className="switch"><input type="checkbox" aria-label="Minimize when a game starts" checked={settings.launchMinimizesLauncher} disabled={saving} onChange={(event) => void actions.saveSettings({ launchMinimizesLauncher: event.target.checked })} /><span /></label>
+        </div>
+        <div className="settings-row">
+          <div><strong>Launcher sound effects</strong><p>Play subtle audio cues for deploys, installs, live lobbies, and winner reveals.</p></div>
+          <label className="switch"><input type="checkbox" aria-label="Launcher sound effects" checked={settings.soundEffectsEnabled} disabled={saving} onChange={(event) => {
+            const next = event.target.checked;
+            setSoundEnabled(next);
+            if (next) playSfx('vote');
+            void actions.saveSettings({ soundEffectsEnabled: next });
+          }} /><span /></label>
         </div>
       </section>
     </div>

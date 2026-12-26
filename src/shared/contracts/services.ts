@@ -66,6 +66,7 @@ export interface IJamBackendService {
   getConfig(): Promise<JamConfigDocument>;
   getSyncStatus(): SyncStatus;
   syncAll(force?: boolean): Promise<{ config: JamConfigDocument; syncStatus: SyncStatus }>;
+  pollRemote(): Promise<{ config: JamConfigDocument; syncStatus: SyncStatus }>;
   createJam(input: CreateJamInput): Promise<JamConfigDocument>;
   updateJam(input: UpdateJamInput): Promise<JamConfigDocument>;
   archiveJam(jamId: string): Promise<JamConfigDocument>;
@@ -113,6 +114,7 @@ export interface ILauncherUpdaterService {
   getState(): LauncherUpdateState;
   checkForUpdates(): Promise<LauncherUpdateState>;
   downloadAndInstall(): Promise<void>;
+  cleanupStaleUpdates(): Promise<void>;
   onStateChanged(cb: (state: LauncherUpdateState) => void): () => void;
 }
 
