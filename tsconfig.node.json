@@ -20,5 +20,6 @@
       "@main/*": ["src/main/*"]
     }
   },
-  "include": ["src/shared/**/*", "src/main/**/*", "src/preload/**/*", "tests/**/*"]
+  "include": ["src/shared/**/*", "src/main/**/*", "src/preload/**/*", "tests/**/*"],
+  "exclude": ["tests/renderer/**/*"]
 }

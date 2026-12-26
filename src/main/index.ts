@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, dialog } from 'electron';
@@ -32,9 +33,11 @@ async function start() {
     }
   };
 
+  const defaultInstallRootDir = path.join(userDataDir, 'games');
+  await mkdir(defaultInstallRootDir, { recursive: true });
   const core = createCoreServices({
     userDataDir,
-    defaultInstallRootDir: path.join(userDataDir, 'games'),
+    defaultInstallRootDir,
     fixturesDir,
     secretStore: new ElectronSecretStore(userDataDir),
   });

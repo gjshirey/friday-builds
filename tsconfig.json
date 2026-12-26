@@ -20,5 +20,5 @@
       "@renderer/*": ["src/renderer/*"]
     }
   },
-  "include": ["src/shared/**/*", "src/renderer/**/*", "src/preload/**/*"]
+  "include": ["src/shared/**/*", "src/renderer/**/*", "src/preload/**/*", "tests/renderer/**/*"]
 }

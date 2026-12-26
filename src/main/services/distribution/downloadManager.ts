@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { rename, rm, stat } from 'node:fs/promises';
 import { Readable, Transform } from 'node:stream';
+import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { pipeline } from 'node:stream/promises';
 import { FIXTURE_PROTOCOL } from '@shared/constants/fixtures';
 import type { DownloadProgress } from '@shared/types/domain';
@@ -50,7 +51,7 @@ async function openHttp(input: string, headers: Headers, signal?: AbortSignal) {
     }
     const length = Number(response.headers.get('content-length'));
     const totalBytes = Number.isSafeInteger(length) && length > 0 ? length : 0;
-    return { stream: Readable.fromWeb(response.body), totalBytes };
+    return { stream: Readable.fromWeb(response.body as unknown as NodeWebReadableStream), totalBytes };
   }
 }
 

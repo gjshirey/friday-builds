@@ -82,6 +82,7 @@ export function createJam(config: JamConfigDocument, input: CreateJamInput, now:
 export function updateJam(config: JamConfigDocument, input: UpdateJamInput, now: string): void {
   const jam = getJam(config, input.jamId);
   const changes = jamChangesSchema.parse(input);
+  if (changes.starterRepoUrl === '') changes.starterRepoUrl = undefined;
   Object.assign(jam, changes, { updatedAt: now });
   if (changes.developers) mergeDevelopers(config, changes.developers);
 }

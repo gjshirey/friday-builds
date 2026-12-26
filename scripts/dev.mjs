@@ -32,14 +32,17 @@ async function start() {
     process.platform === 'win32' ? 'electron.cmd' : 'electron'
   );
 
+  const electronEnv = {
+    ...process.env,
+    FRIDAY_BUILDS_DEV_URL: address,
+  };
+  delete electronEnv.ELECTRON_RUN_AS_NODE;
+
   const electronProc = spawn(electronBin, ['.'], {
     cwd: rootDir,
     stdio: 'inherit',
     shell: process.platform === 'win32',
-    env: {
-      ...process.env,
-      FRIDAY_BUILDS_DEV_URL: address,
-    },
+    env: electronEnv,
   });
 
   electronProc.on('exit', async (code) => {
