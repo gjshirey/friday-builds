@@ -9,11 +9,6 @@ files:
   - assets/icon.ico
   - assets/icon.png
   - package.json
-extraResources:
-  - from: fixtures/sample-game/dist
-    to: fixtures
-    filter:
-      - '**/*'
 asar: true
 win:
   icon: assets/icon.ico

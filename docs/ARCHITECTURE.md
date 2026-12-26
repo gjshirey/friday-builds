@@ -36,7 +36,7 @@ All jam/game data access goes through `IJamBackendService` (`src/shared/contract
 - **Release Distribution**: Each GitHub Release publishes:
   1. A Windows `.zip` build archive containing `friday-builds.manifest.json` (at archive root or single top-level folder) and the game binary/assets.
   2. Optional standalone `friday-builds.manifest.json` asset for pre-download inspection and SHA-256 verification.
-- **Offline / Demo Mode**: Uses bundled sample jam data and local `fixture://` ZIP archives (`fixtures/sample-game/dist`) that pass through the exact same download, checksum, safe extraction, install, launch, and update pipeline.
+- **Local Mode**: Starts on a clean slate with zero pre-seeded accounts or dummy games; builds deployed locally are stored under `<userDataDir>/local-builds/` and installed via `local-build://` through the exact same checksum, safe extraction, install, launch, and update pipeline.
 
 ## 3. Security Model
 

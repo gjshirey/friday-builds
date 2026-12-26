@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type {
   IAuthService,
   IInstalledGamesStore,
@@ -15,7 +16,6 @@ import { SettingsStore } from './storage/settingsStore';
 export interface CoreServicesOptions {
   userDataDir: string;
   defaultInstallRootDir: string;
-  fixturesDir: string;
   localBuildsDir?: string;
   secretStore: ISecretStore;
 }
@@ -29,13 +29,12 @@ export interface CoreServices {
 }
 
 export function createCoreServices(options: CoreServicesOptions): CoreServices {
-  const { userDataDir, defaultInstallRootDir, fixturesDir, secretStore, localBuildsDir = path.join(userDataDir, 'local-builds') } = options;
+  const { userDataDir, defaultInstallRootDir, secretStore, localBuildsDir = path.join(userDataDir, 'local-builds') } = options;
   const settingsStore = new SettingsStore(userDataDir, defaultInstallRootDir);
   const installedGamesStore = new InstalledGamesStore(userDataDir);
   const github = new GitHubClient();
   const authService = new AuthService(userDataDir, settingsStore, secretStore, github);
   const cache = new MetadataCacheStore(userDataDir);
-  const jamService = new JamService(settingsStore, authService, github, cache, fixturesDir, localBuildsDir);
+  const jamService = new JamService(settingsStore, authService, github, cache, localBuildsDir);
   return { settingsStore, installedGamesStore, authService, jamService, localBuildsDir };
 }
-import path from 'node:path';

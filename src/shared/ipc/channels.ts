@@ -52,7 +52,6 @@ export const IPC_CHANNELS = {
   JAM_ADD_DEVLOG: 'jam:addDevlog',
   JAM_REFRESH_GAME_ACTIVITY: 'jam:refreshGameActivity',
   JAM_DISCOVER_REPO: 'jam:discoverRepo',
-  JAM_PUBLISH_SAMPLE_UPDATE: 'jam:publishSampleUpdate',
 
   VOTING_CAST_GAME_VOTE: 'voting:castGameVote',
   VOTING_SUGGEST_THEME: 'voting:suggestTheme',
@@ -110,7 +109,6 @@ export interface FridayBuildsApi {
     addDevlog(input: AddDevlogInput): Promise<JamConfigDocument>;
     refreshGameActivity(gameId: string): Promise<GameProject>;
     discoverRepo(repoOwner: string, repoName: string): Promise<RepoDiscoveryResult>;
-    publishSampleUpdate(gameId: string): Promise<JamConfigDocument>;
   };
   voting: {
     castGameVote(input: CastGameVoteInput): Promise<JamConfigDocument>;

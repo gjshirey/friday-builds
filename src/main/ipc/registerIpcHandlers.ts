@@ -147,7 +147,6 @@ export function registerIpcHandlers({
     [channels.JAM_ADD_DEVLOG]: (_window, input) => jamService.addDevlog(addDevlogInputSchema.extend({ gameId }).parse(input)),
     [channels.JAM_REFRESH_GAME_ACTIVITY]: (_window, id) => jamService.refreshGameActivity(gameId.parse(id)),
     [channels.JAM_DISCOVER_REPO]: (_window, owner, repo) => jamService.discoverRepo(text.parse(owner), text.parse(repo)),
-    [channels.JAM_PUBLISH_SAMPLE_UPDATE]: (_window, id) => jamService.publishSampleUpdate(gameId.parse(id)),
 
     [channels.VOTING_CAST_GAME_VOTE]: (_window, input) => jamService.castGameVote(castGameVoteInputSchema.parse(input)),
     [channels.VOTING_SUGGEST_THEME]: (_window, input) => jamService.suggestTheme(suggestThemeInputSchema.parse(input)),

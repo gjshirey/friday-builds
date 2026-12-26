@@ -8,13 +8,11 @@ import { createCoreServices } from '@main/services';
 import { AuthService } from '@main/services/github/authService';
 import { GitHubClient } from '@main/services/github/githubClient';
 import { JamService } from '@main/services/jam/jamService';
-import { createSampleJamData, createSampleV11Release } from '@main/services/jam/sampleJamData';
 import { MemorySecretStore } from '@main/services/storage/memorySecretStore';
 import { MetadataCacheStore } from '@main/services/storage/metadataCacheStore';
 import { SettingsStore } from '@main/services/storage/settingsStore';
-import { SAMPLE_FIXTURE_FILES as fixtures } from '@shared/constants/fixtures';
 import { jamConfigDocumentSchema } from '@shared/schemas';
-import type { CreateJamInput, JamConfigDocument, ReleaseManifest } from '@shared/types/domain';
+import type { CreateJamInput, JamConfigDocument } from '@shared/types/domain';
 
 const pat = 'github_pat_jam_unit_test';
 const ref = { owner: 'jam-team', repo: 'config', branch: 'main', filePath: 'friday-builds.json' };
@@ -35,12 +33,10 @@ const jamInput: CreateJamInput = {
 
 let root: string;
 let userDataDir: string;
-let fixturesDir: string;
 let installDir: string;
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'friday-builds-jam-'));
   userDataDir = join(root, 'user-data');
-  fixturesDir = join(root, 'fixtures');
   installDir = join(root, 'games');
 });
 afterEach(async () => {
@@ -49,25 +45,33 @@ afterEach(async () => {
 
 function core() {
   return createCoreServices({
-    userDataDir, defaultInstallRootDir: installDir, fixturesDir, secretStore: new MemorySecretStore(),
+    userDataDir, defaultInstallRootDir: installDir, secretStore: new MemorySecretStore(),
   });
 }
 
-async function fixtureArchive(gameId: string, version: string, zipName: string, manifestName: string) {
-  await mkdir(fixturesDir, { recursive: true });
-  const manifest: ReleaseManifest = {
-    schemaVersion: 1, gameId, version, name: gameId, executable: 'bin/sample.exe', platform: 'win32',
+function testConfig(): JamConfigDocument {
+  const now = '2026-06-05T12:00:00.000Z';
+  const dev = { id: 'dan', githubUsername: 'dan-dev', displayName: 'Dan', accentColor: '#1a5694' };
+  return {
+    schemaVersion: 1,
+    communityName: 'Friday Builds',
+    updatedAt: now,
+    activeJamId: 'jam-12',
+    developers: [dev],
+    jams: [{
+      id: 'jam-12', number: 12, title: 'Week 12', theme: 'Lost Transmissions', description: '',
+      rules: [], startsAt: now, deadlineAt: '2026-06-12T12:00:00.000Z', status: 'active',
+      recommendedEngines: [], developers: [dev], gameIds: ['after-hours'], createdAt: now, updatedAt: now,
+    }],
+    games: [{
+      id: 'after-hours', jamId: 'jam-12', title: 'After Hours', slug: 'after-hours', tagline: '',
+      description: '', developerId: 'dan', repoOwner: 'dan-dev', repoName: 'after-hours',
+      repoUrl: 'https://github.com/dan-dev/after-hours', defaultBranch: 'main', engine: 'Godot',
+      status: 'playable', screenshots: [], tags: [], devlogs: [], createdAt: now, updatedAt: now,
+    }],
+    votes: [],
+    themeNominations: [],
   };
-  const zip = new JSZip();
-  zip.file('friday-builds.manifest.json', JSON.stringify(manifest));
-  zip.file(manifest.executable, 'sample test executable');
-  const archive = await zip.generateAsync({ type: 'nodebuffer' });
-  const sha256 = createHash('sha256').update(archive).digest('hex');
-  await Promise.all([
-    writeFile(join(fixturesDir, zipName), archive),
-    writeFile(join(fixturesDir, manifestName), JSON.stringify({ ...manifest, sha256 })),
-  ]);
-  return { size: archive.length, sha256 };
 }
 
 describe('JamService local mode', () => {
@@ -117,31 +121,6 @@ describe('JamService local mode', () => {
     await expect(reopened.jamService.registerGame({
       jamId: id, title: 'Third game', developerId: 'dan', tagline: '', description: '', repoOwner: 'dan-dev', repoName: 'third-game', engine: 'Godot',
     })).rejects.toThrow('Choose an active or upcoming jam');
-  });
-
-  it('reads fixture metadata for explicitly created sample configurations and legacy updates', async () => {
-    const [drift, ember, update] = await Promise.all([
-      fixtureArchive('signal-drift', '1.0.0', fixtures.SIGNAL_DRIFT_V1_ZIP, fixtures.SIGNAL_DRIFT_V1_MANIFEST),
-      fixtureArchive('ember-courier', '1.0.0', fixtures.EMBER_COURIER_V1_ZIP, fixtures.EMBER_COURIER_V1_MANIFEST),
-      fixtureArchive('signal-drift', '1.1.0', fixtures.SIGNAL_DRIFT_V1_1_ZIP, fixtures.SIGNAL_DRIFT_V1_1_MANIFEST),
-    ]);
-    const sample = jamConfigDocumentSchema.parse(await createSampleJamData(fixturesDir));
-    const { games } = sample;
-    expect(games[0].latestRelease).toMatchObject({
-      buildAsset: drift, manifestAsset: { downloadUrl: 'fixture://signal-drift-v1.0.0.manifest.json' },
-      manifest: { executable: 'bin/sample.exe', sha256: drift.sha256 },
-    });
-    expect(games[1].latestRelease).toMatchObject({
-      buildAsset: ember, manifestAsset: { downloadUrl: 'fixture://ember-courier-v1.0.0.manifest.json' },
-      manifest: { sha256: ember.sha256 },
-    });
-    expect(await createSampleV11Release('signal-drift', fixturesDir)).toMatchObject({ buildAsset: update });
-    const { jamService } = core();
-    await new MetadataCacheStore(userDataDir).saveDemo(sample, { state: 'success', lastSyncedAt: null, source: 'demo' });
-    await jamService.publishSampleUpdate('signal-drift');
-    expect((await jamService.refreshGameActivity('signal-drift')).latestRelease).toMatchObject({
-      version: '1.1.0', buildAsset: update, manifest: { sha256: update.sha256 },
-    });
   });
 
   it('validates, upserts and persists four-category votes and theme nominations', async () => {
@@ -260,7 +239,7 @@ function githubHarness(initial: JamConfigDocument | null) {
     const settings = new SettingsStore(userDataDir, installDir);
     const github = new GitHubClient(fetchImpl);
     const auth = new AuthService(userDataDir, settings, secrets, github, fetchImpl);
-    const jam = new JamService(settings, auth, github, new MetadataCacheStore(userDataDir), fixturesDir, join(userDataDir, 'local-builds'));
+    const jam = new JamService(settings, auth, github, new MetadataCacheStore(userDataDir), join(userDataDir, 'local-builds'));
     return { settings, auth, jam };
   };
   return {
@@ -367,7 +346,7 @@ describe('JamService GitHub sync', () => {
   });
 
   it('rejects conflicting edits and isolates private cache entries between accounts', async () => {
-    const config = await createSampleJamData(fixturesDir);
+    const config = testConfig();
     const server = githubHarness(config);
     const { settings, auth, jam } = server.services();
     await settings.update({ configRepo: ref });
@@ -391,7 +370,7 @@ describe('JamService GitHub sync', () => {
   });
 
   it('returns the previous config when GitHub is offline and signs only GitHub HTTPS downloads', async () => {
-    const config = await createSampleJamData(fixturesDir);
+    const config = testConfig();
     const server = githubHarness(config);
     const { settings, auth, jam } = server.services();
     await settings.update({ configRepo: ref });
@@ -405,7 +384,7 @@ describe('JamService GitHub sync', () => {
     for (const url of [
       'https://github.com.example.test/build', 'https://github.com@example.test/build',
       'https://user@api.github.com/build', 'http://api.github.com/build', 'https://api.github.com:1337/build',
-      'https://release-assets.githubusercontent.com/build', 'fixture://signal-drift-win64-v1.0.0.zip', 'invalid',
+      'https://release-assets.githubusercontent.com/build', 'local-build://game.zip', 'invalid',
     ]) {
       expect(await jam.getDownloadAuthHeaders(url)).toEqual({});
     }

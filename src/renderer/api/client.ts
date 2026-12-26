@@ -159,7 +159,6 @@ function createPreviewApi(): FridayBuildsApi {
           latestRelease: game?.latestRelease ?? null, recentCommits: game?.recentCommits ?? [],
         };
       },
-      async publishSampleUpdate() { throw new Error('Choose a game build to publish an update.'); },
     },
     voting: {
       async castGameVote(raw) {

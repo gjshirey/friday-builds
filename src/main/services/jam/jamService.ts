@@ -1,9 +1,9 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { FIXTURE_PROTOCOL, LOCAL_BUILD_PROTOCOL, SAMPLE_FIXTURE_FILES } from '@shared/constants/fixtures';
+import { LOCAL_BUILD_PROTOCOL } from '@shared/constants/fixtures';
 import type { IJamBackendService, ISettingsStore } from '@shared/contracts/services';
-import { deployGameBuildInputSchema, jamConfigDocumentSchema, registerGameInputSchema, releaseManifestSchema } from '@shared/schemas';
+import { deployGameBuildInputSchema, jamConfigDocumentSchema, registerGameInputSchema } from '@shared/schemas';
 import type {
   AddDevlogInput,
   AppSettings,
@@ -145,7 +145,6 @@ export class JamService implements IJamBackendService {
     private readonly github: Pick<GitHubClient, 'getRepository' | 'listRecentCommits' | 'listReleases' | 'getConfigFile'
       | 'putConfigFile' | 'createReleaseWithAssets' | 'deleteRelease'>,
     private readonly cache: MetadataCacheStore,
-    private readonly fixturesDir: string,
     private readonly localBuildsDir: string,
   ) {}
 
@@ -276,35 +275,6 @@ export class JamService implements IJamBackendService {
       this.github.listReleases(repoOwner, repoName, token),
     ]);
     return { ...repo, exists: true, latestRelease: latestBuild(releases), recentCommits };
-  }
-
-  publishSampleUpdate(gameId: string): Promise<JamConfigDocument> {
-    return this.mutate('Publish sample update', async (config, now, context) => {
-      if (context.source !== 'demo') throw new Error('Switch to the local sample jam to publish a fixture update.');
-      const game = mutation.getGame(config, gameId);
-      if (game.id !== 'signal-drift' || !game.latestRelease?.buildAsset?.downloadUrl.startsWith(FIXTURE_PROTOCOL)) {
-        throw new Error('The sample update is available for the Signal Drift fixture.');
-      }
-      const existing = game.releases?.find((release) => release.tagName === 'v1.1.0');
-      const zipName = SAMPLE_FIXTURE_FILES.SIGNAL_DRIFT_V1_1_ZIP;
-      const manifestName = SAMPLE_FIXTURE_FILES.SIGNAL_DRIFT_V1_1_MANIFEST;
-      const [archive, rawManifest] = await Promise.all([
-        stat(path.join(this.fixturesDir, zipName)), readFile(path.join(this.fixturesDir, manifestName), 'utf8'),
-      ]);
-      const manifest = releaseManifestSchema.parse(JSON.parse(rawManifest));
-      const release: ReleaseInfo = {
-        id: `${gameId}-v1.1.0`, tagName: 'v1.1.0', version: manifest.version, name: `${game.title} v1.1.0`,
-        body: manifest.notes ?? '', publishedAt: existing?.publishedAt ?? now, htmlUrl: '', prerelease: false, manifest,
-        buildAsset: { id: zipName, name: zipName, size: archive.size, downloadUrl: FIXTURE_PROTOCOL + zipName,
-          contentType: 'application/zip', sha256: manifest.sha256 },
-        manifestAsset: { id: manifestName, name: manifestName, size: Buffer.byteLength(rawManifest),
-          downloadUrl: FIXTURE_PROTOCOL + manifestName, contentType: 'application/json' },
-      };
-      game.releases = [release, ...(game.releases ?? []).filter((entry) => entry.tagName !== release.tagName)];
-      game.latestRelease = release;
-      game.updatedAt = now;
-      return undefined;
-    });
   }
 
   castGameVote(input: CastGameVoteInput): Promise<JamConfigDocument> {

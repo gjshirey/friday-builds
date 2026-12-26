@@ -7,6 +7,5 @@ coverage/
 *.log
 .DS_Store
 Thumbs.db
-fixtures/sample-game/dist/
 .env
 .env.local

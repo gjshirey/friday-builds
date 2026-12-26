@@ -10,7 +10,6 @@ import { isSafeGameId } from './installPaths';
 interface DistributionOptions {
   settingsStore: ISettingsStore;
   installedGamesStore: IInstalledGamesStore;
-  fixturesDir: string;
   localBuildsDir?: string;
 }
 
@@ -26,8 +25,8 @@ export class BuildDistributionService implements IBuildDistributionService {
   private readonly downloads = new Map<string, DownloadTask>();
   private readonly events = new EventEmitter();
 
-  constructor({ settingsStore, installedGamesStore, fixturesDir, localBuildsDir }: DistributionOptions) {
-    this.installer = new GameInstaller(settingsStore, installedGamesStore, new DownloadManager(fixturesDir, localBuildsDir));
+  constructor({ settingsStore, installedGamesStore, localBuildsDir }: DistributionOptions) {
+    this.installer = new GameInstaller(settingsStore, installedGamesStore, new DownloadManager(localBuildsDir));
     this.launcher = new GameLauncher(installedGamesStore);
   }
 

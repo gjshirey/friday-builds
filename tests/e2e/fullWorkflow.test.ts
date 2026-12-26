@@ -38,13 +38,12 @@ async function launchHeadlessly(distribution: BuildDistributionService, game: In
 it('deploys, installs, launches and updates a local HTML5 game from a clean slate', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'friday-builds-e2e-'));
   tempDirs.push(root);
-  const fixturesDir = path.join(root, 'fixtures');
   const options = {
-    userDataDir: path.join(root, 'userData'), defaultInstallRootDir: path.join(root, 'games'), fixturesDir,
+    userDataDir: path.join(root, 'userData'), defaultInstallRootDir: path.join(root, 'games'),
     secretStore: new MemorySecretStore(),
   };
   const core = createCoreServices(options);
-  const distribution = new BuildDistributionService({ ...core, fixturesDir });
+  const distribution = new BuildDistributionService(core);
   expect(await core.jamService.getConfig()).toMatchObject({ activeJamId: null, developers: [], jams: [], games: [] });
 
   const { activeJamId } = await core.jamService.createJam({

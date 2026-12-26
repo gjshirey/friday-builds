@@ -10,13 +10,12 @@
     "build:electron": "node.exe scripts/build-electron.mjs",
     "build:renderer": "vite build",
     "build": "pnpm run build:renderer && pnpm run build:electron",
-    "build:fixtures": "node.exe scripts/build-fixtures.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "lint": "eslint src tests scripts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "package:win": "pnpm run build && pnpm run build:fixtures && electron-builder --win --x64",
-    "package:dir": "pnpm run build && pnpm run build:fixtures && electron-builder --win --dir"
+    "package:win": "pnpm run build && electron-builder --win --x64",
+    "package:dir": "pnpm run build && electron-builder --win --dir"
   },
   "dependencies": {
     "jszip": "^3.10.1",

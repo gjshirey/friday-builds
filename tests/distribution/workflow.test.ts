@@ -1,38 +1,20 @@
-import { execFile } from 'node:child_process';
-import { access, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
-import { fileURLToPath } from 'node:url';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IInstalledGamesStore, ISettingsStore } from '@shared/contracts/services';
-import { SAMPLE_FIXTURE_FILES } from '@shared/constants/fixtures';
-import { releaseManifestSchema } from '@shared/schemas';
+import { LOCAL_BUILD_PROTOCOL } from '@shared/constants/fixtures';
 import type { AppSettings, GameProject, InstalledGame, ReleaseInfo } from '@shared/types/domain';
 import { BuildDistributionService } from '@main/services/distribution/buildDistributionService';
+import { packageBuildSource } from '@main/services/distribution/buildPackager';
 
-const repo = fileURLToPath(new URL('../../', import.meta.url));
-const fixturesDir = path.join(repo, 'fixtures', 'sample-game', 'dist');
 const game: GameProject = {
-  id: 'signal-drift', jamId: 'sample', title: 'Signal Drift', slug: 'signal-drift',
-  tagline: '', description: '', developerId: 'sample-dev', repoOwner: 'sample',
-  repoName: 'signal-drift', repoUrl: 'https://github.com/sample/signal-drift',
-  defaultBranch: 'main', engine: 'HTML5 / Canvas', status: 'playable', screenshots: [],
+  id: 'test-game', jamId: 'week-1', title: 'Test Game', slug: 'test-game',
+  tagline: '', description: '', developerId: 'dev-1', repoOwner: 'local',
+  repoName: 'test-game', repoUrl: 'local-build://test-game',
+  defaultBranch: 'main', engine: 'HTML5', status: 'playable', screenshots: [],
   tags: [], devlogs: [], createdAt: '2026-01-01', updatedAt: '2026-01-01',
 };
-
-async function fixtureRelease(manifestFilename: string, archiveFilename: string): Promise<ReleaseInfo> {
-  const manifest = releaseManifestSchema.parse(JSON.parse(await readFile(path.join(fixturesDir, manifestFilename), 'utf8')));
-  return {
-    id: manifest.version, tagName: `v${manifest.version}`, version: manifest.version, name: manifest.name,
-    body: manifest.notes ?? '', publishedAt: '2026-01-01', htmlUrl: game.repoUrl,
-    prerelease: false, manifestAsset: null, manifest,
-    buildAsset: {
-      id: archiveFilename, name: archiveFilename, size: (await stat(path.join(fixturesDir, archiveFilename))).size,
-      contentType: 'application/zip', downloadUrl: `fixture://${archiveFilename}`,
-    },
-  };
-}
 
 function memoryStore(): IInstalledGamesStore {
   const records = new Map<string, InstalledGame>();
@@ -51,27 +33,46 @@ function memoryStore(): IInstalledGamesStore {
   };
 }
 
-describe('sample build workflow', () => {
+describe('build distribution workflow', () => {
   let root: string;
+  let localBuildsDir: string;
   let service: BuildDistributionService;
   let installedGamesStore: IInstalledGamesStore;
   let v1: ReleaseInfo;
   let v11: ReleaseInfo;
 
-  beforeAll(async () => {
-    await promisify(execFile)(process.execPath, [path.join(repo, 'scripts', 'build-fixtures.mjs')], { cwd: repo });
-    [v1, v11] = await Promise.all([
-      fixtureRelease(SAMPLE_FIXTURE_FILES.SIGNAL_DRIFT_V1_MANIFEST, SAMPLE_FIXTURE_FILES.SIGNAL_DRIFT_V1_ZIP),
-      fixtureRelease(SAMPLE_FIXTURE_FILES.SIGNAL_DRIFT_V1_1_MANIFEST, SAMPLE_FIXTURE_FILES.SIGNAL_DRIFT_V1_1_ZIP),
-    ]);
-  });
+  async function buildTempRelease(version: string, htmlBody: string): Promise<ReleaseInfo> {
+    const sourceDir = path.join(root, `src-${version}`);
+    await mkdir(sourceDir, { recursive: true });
+    await writeFile(path.join(sourceDir, 'index.html'), htmlBody);
+    const built = await packageBuildSource({
+      sourcePath: sourceDir,
+      targetDir: localBuildsDir,
+      executableRelativePath: 'index.html',
+      gameId: game.id,
+      title: game.title,
+      version,
+      engine: 'HTML5',
+    });
+    return {
+      id: version, tagName: `v${version}`, version, name: `${game.title} v${version}`,
+      body: '', publishedAt: '2026-01-01', htmlUrl: '', prerelease: false, manifestAsset: null,
+      manifest: built.manifest,
+      buildAsset: {
+        id: built.zipFileName, name: built.zipFileName, size: built.zipSize,
+        contentType: 'application/zip', downloadUrl: `${LOCAL_BUILD_PROTOCOL}${built.zipFileName}`,
+        sha256: built.sha256,
+      },
+    };
+  }
 
   beforeEach(async () => {
     root = await mkdtemp(path.join(os.tmpdir(), 'friday workflow & '));
+    localBuildsDir = path.join(root, 'local-builds');
     const settings: AppSettings = {
       installRootDir: path.join(root, 'games'), configRepo: null, githubOAuthClientId: '',
       autoCheckReleasesOnLaunch: true, syncIntervalMinutes: 15, localProjectFolders: {},
-      launchMinimizesLauncher: false, demoModeEnabled: true,
+      launchMinimizesLauncher: false, demoModeEnabled: false,
     };
     const settingsStore: ISettingsStore = {
       get: async () => settings,
@@ -79,7 +80,11 @@ describe('sample build workflow', () => {
       setLocalProjectFolder: async () => settings,
     };
     installedGamesStore = memoryStore();
-    service = new BuildDistributionService({ fixturesDir, installedGamesStore, settingsStore });
+    service = new BuildDistributionService({ localBuildsDir, installedGamesStore, settingsStore });
+    [v1, v11] = await Promise.all([
+      buildTempRelease('1.0.0', '<title>Test Game v1.0.0</title>'),
+      buildTempRelease('1.1.0', '<title>Test Game v1.1.0</title>'),
+    ]);
   });
 
   afterEach(async () => {
@@ -94,7 +99,7 @@ describe('sample build workflow', () => {
     };
   }
 
-  it.runIf(process.platform === 'win32')('installs, headlessly launches, updates and uninstalls Signal Drift', async () => {
+  it.runIf(process.platform === 'win32')('installs, headlessly launches, updates and uninstalls a packaged build', async () => {
     vi.stubEnv('FRIDAY_BUILDS_HEADLESS', '1');
     const report = vi.fn();
     const running = vi.fn();
@@ -140,31 +145,15 @@ describe('sample build workflow', () => {
 
   it('restores the previous build when the installed game record could not be updated', async () => {
     const first = await service.installGame(game, v1);
-    const original = await readFile(path.join(first.installPath, 'game.html'), 'utf8');
+    const original = await readFile(path.join(first.installPath, 'index.html'), 'utf8');
     const upsert = vi.spyOn(installedGamesStore, 'upsert').mockRejectedValueOnce(new Error('Store unavailable'));
     try {
       await expect(service.installGame(game, v11)).rejects.toThrow('Store unavailable');
       await expect(installedGamesStore.get(game.id)).resolves.toEqual(first);
-      await expect(readFile(path.join(first.installPath, 'game.html'), 'utf8')).resolves.toBe(original);
+      await expect(readFile(path.join(first.installPath, 'index.html'), 'utf8')).resolves.toBe(original);
     } finally {
       upsert.mockRestore();
     }
     await expect(service.installGame(game, v11)).resolves.toMatchObject({ version: '1.1.0' });
-  });
-
-  it.runIf(process.platform === 'win32')('launches Ember Courier headlessly', async () => {
-    vi.stubEnv('FRIDAY_BUILDS_HEADLESS', '1');
-    const ember = { ...game, id: 'ember-courier', title: 'Ember Courier' };
-    const release = await fixtureRelease(
-      SAMPLE_FIXTURE_FILES.EMBER_COURIER_V1_MANIFEST, SAMPLE_FIXTURE_FILES.EMBER_COURIER_V1_ZIP,
-    );
-    const installed = await service.installGame(ember, release);
-    try {
-      await service.launchGame(ember.id);
-      await vi.waitFor(() => expect(service.getRunningGames()).toEqual([]), { timeout: 10_000 });
-      await expect(receiptFor(installed)).resolves.toMatchObject({ gameId: 'ember-courier', version: '1.0.0' });
-    } finally {
-      await service.stopGame(ember.id);
-    }
   });
 });

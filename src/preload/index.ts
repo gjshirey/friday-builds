@@ -37,7 +37,6 @@ const api: FridayBuildsApi = {
     addDevlog: (input) => ipcRenderer.invoke(channels.JAM_ADD_DEVLOG, input),
     refreshGameActivity: (gameId) => ipcRenderer.invoke(channels.JAM_REFRESH_GAME_ACTIVITY, gameId),
     discoverRepo: (owner, repo) => ipcRenderer.invoke(channels.JAM_DISCOVER_REPO, owner, repo),
-    publishSampleUpdate: (gameId) => ipcRenderer.invoke(channels.JAM_PUBLISH_SAMPLE_UPDATE, gameId),
   },
   library: {
     listInstalled: () => ipcRenderer.invoke(channels.LIBRARY_LIST_INSTALLED),

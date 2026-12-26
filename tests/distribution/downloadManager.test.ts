@@ -7,24 +7,24 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DownloadManager } from '@main/services/distribution/downloadManager';
 
-const payload = Buffer.from('Friday Builds test fixture bytes');
+const payload = Buffer.from('Friday Builds test archive bytes');
 const sha256 = createHash('sha256').update(payload).digest('hex');
 
 describe('build downloads', () => {
   let root: string;
-  let fixtures: string;
+  let localBuilds: string;
   let destination: string;
   let manager: DownloadManager;
   let servers: Server[];
 
   beforeEach(async () => {
     root = await mkdtemp(path.join(os.tmpdir(), 'friday-download-'));
-    fixtures = path.join(root, 'fixtures');
+    localBuilds = path.join(root, 'local-builds');
     destination = path.join(root, 'download.zip');
-    manager = new DownloadManager(fixtures);
+    manager = new DownloadManager(localBuilds);
     servers = [];
-    await mkdir(fixtures);
-    await writeFile(path.join(fixtures, 'game.zip'), payload);
+    await mkdir(localBuilds);
+    await writeFile(path.join(localBuilds, 'game.zip'), payload);
   });
 
   afterEach(async () => {
@@ -45,42 +45,30 @@ describe('build downloads', () => {
     return `http://${host}:${(server.address() as AddressInfo).port}`;
   }
 
-  it('copies a local fixture, reports progress and verifies the streaming SHA-256', async () => {
+  it('copies a local build, reports progress and verifies the streaming SHA-256', async () => {
     const onProgress = vi.fn();
     await expect(manager.download({
-      url: 'fixture://game.zip', destination, expectedSha256: sha256, onProgress,
+      url: 'local-build://game.zip', destination, expectedSha256: sha256, onProgress,
     })).resolves.toEqual({ sha256, bytesReceived: payload.length });
     await expect(readFile(destination)).resolves.toEqual(payload);
     expect(onProgress).toHaveBeenLastCalledWith({
       bytesReceived: payload.length, totalBytes: payload.length, percent: 100, speedBytesPerSec: expect.any(Number),
     });
-    expect(await readdir(root)).toEqual(['download.zip', 'fixtures']);
+    expect(await readdir(root)).toEqual(['download.zip', 'local-builds']);
   });
 
-  it.each(['fixture://../game.zip', 'fixture://folder/game.zip', 'fixture://%2e%2e%2fgame.zip'])(
-    'rejects non-basename fixture URL %s',
-    async (url) => {
-      await expect(manager.download({ url, destination })).rejects.toThrow(/single local filename/i);
+  it.each(['../game.zip', 'folder/game.zip', '%2e%2e%2fgame.zip', 'game.zip?x=1', 'game.zip:stream'])(
+    'rejects unsafe local-build URL %s',
+    async (name) => {
+      await expect(manager.download({ url: `local-build://${name}`, destination })).rejects.toThrow(/single local filename/i);
     },
   );
 
-  it('limits local builds to a single safe filename in the local builds directory', async () => {
-    const localBuilds = path.join(root, 'local-builds');
-    await mkdir(localBuilds);
-    await writeFile(path.join(localBuilds, 'game.zip'), 'local archive');
-    const downloader = new DownloadManager(fixtures, localBuilds);
-    await downloader.download({ url: 'local-build://game.zip', destination });
-    await expect(readFile(destination, 'utf8')).resolves.toBe('local archive');
-    for (const name of ['../game.zip', 'folder/game.zip', '%2e%2e%2fgame.zip', 'game.zip?x=1', 'game.zip:stream']) {
-      await expect(downloader.download({ url: `local-build://${name}`, destination })).rejects.toThrow(/single local filename/i);
-    }
-  });
-
   it('rejects a mismatched checksum and removes the partial download', async () => {
     await expect(manager.download({
-      url: 'fixture://game.zip', destination, expectedSha256: '0'.repeat(64),
+      url: 'local-build://game.zip', destination, expectedSha256: '0'.repeat(64),
     })).rejects.toThrow(/checksum mismatch/i);
-    expect(await readdir(root)).toEqual(['fixtures']);
+    expect(await readdir(root)).toEqual(['local-builds']);
   });
 
   it('keeps authorization on the original host and strips it on a cross-host redirect', async () => {
@@ -120,6 +108,6 @@ describe('build downloads', () => {
       controller.abort();
       await rejected;
     }
-    expect(await readdir(root)).toEqual(['fixtures']);
+    expect(await readdir(root)).toEqual(['local-builds']);
   });
 });

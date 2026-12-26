@@ -12,9 +12,6 @@ let window: BrowserWindow | null = null;
 async function start() {
   const root = app.getAppPath();
   const userDataDir = app.getPath('userData');
-  const fixturesDir = app.isPackaged
-    ? path.join(process.resourcesPath, 'fixtures')
-    : path.join(root, 'fixtures', 'sample-game', 'dist');
   const devUrl = app.isPackaged ? undefined : process.env.FRIDAY_BUILDS_DEV_URL;
   const productionPage = path.join(root, 'dist', 'index.html');
   const allowed = new URL(devUrl ?? pathToFileURL(productionPage).href);
@@ -39,11 +36,10 @@ async function start() {
   const core = createCoreServices({
     userDataDir,
     defaultInstallRootDir,
-    fixturesDir,
     localBuildsDir,
     secretStore: new ElectronSecretStore(userDataDir),
   });
-  const distribution = new BuildDistributionService({ ...core, fixturesDir });
+  const distribution = new BuildDistributionService(core);
   const unregister = registerIpcHandlers({ ...core, distribution, getWindow: () => window, isRendererUrl });
   app.once('will-quit', unregister);
 

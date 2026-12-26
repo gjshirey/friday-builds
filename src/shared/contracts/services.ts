@@ -68,7 +68,6 @@ export interface IJamBackendService {
   addDevlog(input: AddDevlogInput): Promise<JamConfigDocument>;
   refreshGameActivity(gameId: string): Promise<GameProject>;
   discoverRepo(repoOwner: string, repoName: string): Promise<RepoDiscoveryResult>;
-  publishSampleUpdate(gameId: string): Promise<JamConfigDocument>;
   castGameVote(input: CastGameVoteInput): Promise<JamConfigDocument>;
   suggestTheme(input: SuggestThemeInput): Promise<JamConfigDocument>;
   toggleThemeVote(nominationId: string): Promise<JamConfigDocument>;

@@ -26,10 +26,7 @@ Friends can run weekly game jams, track active projects and devlogs, publish eng
 # 1. Install dependencies (builds Electron and esbuild binaries)
 pnpm install
 
-# 2. Build the bundled playable sample game ZIP fixtures & SHA-256 manifests
-pnpm run build:fixtures
-
-# 3. Launch Friday Builds in development mode (Vite HMR + Electron)
+# 2. Launch Friday Builds in development mode (Vite HMR + Electron)
 pnpm run dev
 ```
 
@@ -64,7 +61,6 @@ src/
       distribution/ # Download manager, safe ZIP extractor, installer & game launcher
   preload/       # Sandboxed contextBridge exposing window.fridayBuilds
   renderer/      # React + Tailwind dark-charcoal gaming launcher UI
-fixtures/        # Original playable sample Windows games (Signal Drift & Ember Courier)
 docs/            # Architecture, publishing, weekly jam guides & GitHub Actions templates
 tests/           # Unit, security, service, renderer & full E2E workflow tests
 ```
