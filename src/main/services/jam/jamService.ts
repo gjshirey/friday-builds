@@ -33,7 +33,7 @@ import * as mutation from './jamMutations';
 type CachedRemote = Awaited<ReturnType<MetadataCacheStore['getGitHub']>>;
 type RemoteContext = { source: 'github'; key: string; ref: ConfigRepoRef; token: string; settings: AppSettings };
 type Context = RemoteContext | { source: 'demo'; settings: AppSettings };
-type Mutation = (config: JamConfigDocument, now: string, context: Context) => Promise<GameProject | undefined> | void;
+type Mutation = (config: JamConfigDocument, now: string, context: Context) => Promise<GameProject | undefined | void> | void;
 type SyncResult = Awaited<ReturnType<IJamBackendService['syncAll']>>;
 
 function emptyConfig(): JamConfigDocument {

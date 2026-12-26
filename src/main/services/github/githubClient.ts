@@ -162,7 +162,7 @@ function zipScore(asset: GitHubAsset): number {
 
 function mapAsset(asset: GitHubAsset, downloadUrl: string): ReleaseAsset {
   const sha256 = /^sha256:([a-f0-9]{64})$/i.exec(asset.digest ?? '')?.[1];
-  return { id: asset.id, name: asset.name, size: asset.size, contentType: asset.content_type, downloadUrl, sha256 };
+  return { id: asset.id, name: asset.name, size: asset.size, contentType: asset.content_type, downloadUrl, ...(sha256 ? { sha256 } : {}) };
 }
 
 export function latestBuild(releases: ReleaseInfo[]): ReleaseInfo | null {

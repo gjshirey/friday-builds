@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { link, lstat, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { Readable, Transform } from 'node:stream';
+import { PassThrough, Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import JSZip from 'jszip';
 import { MANIFEST_FILENAME } from '@shared/constants/fixtures';
@@ -31,6 +31,13 @@ interface PackageBuildOptions {
   version: string;
   engine?: string;
   releaseNotes?: string;
+}
+
+function toNodeReadable(stream: NodeJS.ReadableStream): Readable {
+  if (stream instanceof Readable) return stream;
+  const pass = new PassThrough();
+  stream.on('error', (error) => pass.destroy(error));
+  return stream.pipe(pass);
 }
 
 function limitSize(bytes: number) {
@@ -105,7 +112,7 @@ async function scanSource(sourcePath: string) {
     const prefix = wrapper && entries.length && relevant.every(({ name, entry }) =>
       (entry.dir && name === wrapper) || name.startsWith(`${wrapper}/`),
     ) ? `${wrapper}/` : '';
-    files = entries.map(({ name, entry }) => ({ name: name.slice(prefix.length), open: () => entry.nodeStream() as Readable }));
+    files = entries.map(({ name, entry }) => ({ name: name.slice(prefix.length), open: () => toNodeReadable(entry.nodeStream()) }));
   }
   validateFilePaths(root, files);
 
@@ -187,9 +194,15 @@ export async function packageBuildSource(options: PackageBuildOptions) {
   const isHtml = selected.kind === 'html';
   const directory = path.posix.dirname(selected.relativePath);
   const embeddedManifest = releaseManifestSchema.parse({
-    schemaVersion: 1, gameId, name: title, version, platform: 'win32', engine, notes: releaseNotes,
+    schemaVersion: 1,
+    gameId,
+    name: title,
+    version,
+    platform: 'win32',
+    ...(engine ? { engine } : {}),
+    ...(releaseNotes ? { notes: releaseNotes } : {}),
     executable: isHtml ? LAUNCHER_FILENAME : selected.relativePath,
-    workingDir: !isHtml && directory !== '.' ? directory : undefined,
+    ...(!isHtml && directory !== '.' ? { workingDir: directory } : {}),
   });
   const embeddedJson = `${JSON.stringify(embeddedManifest, null, 2)}\n`;
   const launcher = isHtml ? htmlLauncher(selected.relativePath, gameId, version) : '';
