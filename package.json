@@ -14,8 +14,8 @@
     "lint": "eslint src tests scripts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "package:win": "pnpm run build && electron-builder --win --x64",
-    "package:dir": "pnpm run build && electron-builder --win --dir"
+    "package:win": "pnpm run build && electron-builder --win --x64 --publish never",
+    "package:dir": "pnpm run build && electron-builder --win --dir --publish never"
   },
   "dependencies": {
     "jszip": "^3.10.1",
