@@ -437,6 +437,16 @@ export class JamService implements IJamBackendService {
     try {
       remote = await this.readRemote(context, cached);
     } catch (error) {
+      if (!cached && error instanceof GitHubApiError && error.status === 404) {
+        try {
+          await this.github.getRepository(context.ref.owner, context.ref.repo, context.token);
+          const syncStatus: SyncStatus = { state: 'success', source: 'github', lastSyncedAt: new Date().toISOString() };
+          return this.finishSync(emptyConfig(), syncStatus, context.settings);
+        } catch (repoError) {
+          const syncStatus: SyncStatus = { state: 'error', source: 'cache', lastSyncedAt, error: message(repoError) };
+          return this.finishSync(emptyConfig(), syncStatus, context.settings);
+        }
+      }
       const syncStatus: SyncStatus = { state: 'error', source: 'cache', lastSyncedAt, error: message(error) };
       if (cached) await this.cache.saveGitHub(context.key, { ...cached, syncStatus }, cached.etag);
       return this.finishSync(cached?.activity ?? emptyConfig(), syncStatus, context.settings);

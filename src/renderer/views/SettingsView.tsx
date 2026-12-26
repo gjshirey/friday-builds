@@ -126,8 +126,23 @@ function GithubAuthentication() {
       </div>
       {preview && <p className="muted">GitHub sign-in is available in the desktop app.</p>}
       {method === 'pat' ? <form className="stack auth-form" onSubmit={signIn}>
-        <Field label="Personal access token">
-          <input name="personalToken" autoComplete="off" type="password" spellCheck={false} required disabled={preview || busy} />
+        <div className="device-panel stack">
+          <div>
+            <h3>Quick 1-click Classic Token setup</h3>
+            <p>Opens GitHub with <strong>Friday Builds</strong>, <code>repo</code>, and <code>read:user</code> pre-selected. Just scroll down, click <strong>Generate token</strong>, and paste it below.</p>
+          </div>
+          <div className="button-row">
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void actions.openExternal('https://github.com/settings/tokens/new?description=Friday+Builds&scopes=repo,read:user')}
+            >
+              <ExternalLink /> Create GitHub Token
+            </Button>
+          </div>
+        </div>
+        <Field label="Personal access token" hint="Encrypted locally with Windows DPAPI (safeStorage) and cleared immediately on submit.">
+          <input name="personalToken" autoComplete="off" type="password" spellCheck={false} placeholder="ghp_…" required disabled={preview || busy} />
         </Field>
         <Button variant="primary" type="submit" disabled={preview} busy={pending.has('auth')}><KeyRound /> Sign in with token</Button>
       </form> : <div className="stack auth-form">

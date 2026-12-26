@@ -96,6 +96,16 @@ async function start() {
       await Promise.allSettled([core.jamService.syncAll(), updater.checkForUpdates()]);
     }
   }).catch((error: unknown) => console.error('Could not sync releases at startup', error));
+  const syncTimer = setInterval(() => {
+    if (!window || window.isDestroyed()) return;
+    void core.authService.getSession().then((session) => {
+      if (session.authenticated && session.mode === 'github') {
+        return core.jamService.syncAll(true);
+      }
+    }).catch(() => undefined);
+  }, 120_000);
+  syncTimer.unref();
+  app.once('will-quit', () => clearInterval(syncTimer));
   app.on('activate', () => {
     if (!window) void createWindow().catch(reportStartupFailure);
   });

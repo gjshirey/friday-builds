@@ -256,6 +256,16 @@ function githubHarness(initial: JamConfigDocument | null) {
 }
 
 describe('JamService GitHub sync', () => {
+  it('syncs cleanly on a brand-new shared repository before friday-builds.json exists', async () => {
+    const server = githubHarness(null);
+    const { settings, auth, jam } = server.services();
+    await settings.update({ configRepo: ref });
+    await auth.signInWithPat(pat);
+    const synced = await jam.syncAll(true);
+    expect(synced.syncStatus).toMatchObject({ state: 'success', source: 'github' });
+    expect(synced.config).toMatchObject({ activeJamId: null, jams: [], games: [], votes: [], themeNominations: [] });
+  });
+
   it('publishes a ZIP and checksum manifest to the shared repo and tracks each game through sync and voting', async () => {
     const server = githubHarness(null);
     const { settings, auth, jam } = server.services();
