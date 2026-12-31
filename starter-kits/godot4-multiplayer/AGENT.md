@@ -4,6 +4,7 @@ Welcome, AI coding assistant! You are helping build **{{GAME_TITLE}}** for **Fri
 
 ## This Week's Jam Context
 - **Theme:** {{JAM_THEME}}
+- **Brief / Description:** {{JAM_DESCRIPTION}}
 - **Deadline:** {{JAM_DEADLINE}}
 - **Rules:**
 {{JAM_RULES}}

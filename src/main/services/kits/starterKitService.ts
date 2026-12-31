@@ -92,6 +92,11 @@ function formatRules(rules?: string[]): string {
   return rules.map((rule) => `- ${rule}`).join('\n');
 }
 
+function formatDescription(description?: string): string {
+  const trimmed = description?.trim();
+  return trimmed || 'No additional brief provided — interpret the theme however you like!';
+}
+
 function applyTemplate(content: string, vars: Record<string, string>): string {
   let result = content;
   for (const [token, value] of Object.entries(vars)) {
@@ -109,7 +114,7 @@ export class StarterKitService implements IStarterKitService {
 
   async scaffoldKit(
     rawInput: ScaffoldStarterKitInput,
-    jam?: { theme: string; deadlineAt: string; rules: string[] } | null
+    jam?: { title?: string; theme: string; description?: string; deadlineAt: string; rules: string[] } | null
   ): Promise<ScaffoldStarterKitResult> {
     const input = scaffoldStarterKitInputSchema.parse(rawInput);
     const kit = STARTER_KITS.find((candidate) => candidate.id === input.kitId);
@@ -145,6 +150,7 @@ export class StarterKitService implements IStarterKitService {
       '{{GAME_TITLE}}': projectName,
       '{{GAME_SLUG}}': safeFolder,
       '{{JAM_THEME}}': jam?.theme || 'Open Theme',
+      '{{JAM_DESCRIPTION}}': formatDescription(jam?.description),
       '{{JAM_DEADLINE}}': formatDeadline(jam?.deadlineAt),
       '{{JAM_RULES}}': formatRules(jam?.rules),
     };

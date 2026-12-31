@@ -35,6 +35,7 @@ describe('StarterKitService', () => {
       },
       {
         theme: 'One Button',
+        description: 'Every mechanic in the game must be triggered from a single input.',
         deadlineAt: '2027-01-04T23:00:00Z',
         rules: ['Must support 2+ players'],
       },
@@ -44,6 +45,7 @@ describe('StarterKitService', () => {
     const agent = await readFile(result.agentMdPath, 'utf8');
     expect(agent).toContain('Neon Dash');
     expect(agent).toContain('One Button');
+    expect(agent).toContain('Every mechanic in the game must be triggered from a single input.');
     expect(agent).not.toContain('{{');
   });
 

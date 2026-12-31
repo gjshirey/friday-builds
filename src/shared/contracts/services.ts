@@ -120,5 +120,8 @@ export interface ILauncherUpdaterService {
 
 export interface IStarterKitService {
   listKits(): StarterKitInfo[];
-  scaffoldKit(input: ScaffoldStarterKitInput, jam?: { theme: string; deadlineAt: string; rules: string[] } | null): Promise<ScaffoldStarterKitResult>;
+  scaffoldKit(
+    input: ScaffoldStarterKitInput,
+    jam?: { title?: string; theme: string; description?: string; deadlineAt: string; rules: string[] } | null,
+  ): Promise<ScaffoldStarterKitResult>;
 }
