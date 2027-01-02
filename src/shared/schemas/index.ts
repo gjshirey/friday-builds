@@ -196,6 +196,31 @@ export const hostLobbyInputSchema = z.object({
   launchGame: z.boolean().optional(),
 });
 
+export const commentReactionKeySchema = z.enum(['fire', 'trophy', 'skull', 'gamepad']);
+
+export const jamCommentSchema = z.object({
+  id: z.string().min(1),
+  jamId: z.string().min(1),
+  gameId: z.string().min(1).optional(),
+  authorId: z.string().min(1),
+  authorName: z.string().min(1),
+  authorAvatarUrl: artworkSourceSchema.optional(),
+  body: z.string().trim().min(1).max(1200),
+  reactions: z.record(commentReactionKeySchema, z.array(z.string().min(1))).default({}),
+  createdAt: z.string().min(1),
+});
+
+export const addCommentInputSchema = z.object({
+  jamId: z.string().min(1),
+  gameId: z.string().min(1).optional(),
+  body: z.string().trim().min(1).max(1200),
+});
+
+export const toggleCommentReactionInputSchema = z.object({
+  commentId: z.string().min(1),
+  reaction: commentReactionKeySchema,
+});
+
 export const jamConfigDocumentSchema = z.object({
   schemaVersion: z.literal(1),
   communityName: z.string().min(1),
@@ -207,6 +232,7 @@ export const jamConfigDocumentSchema = z.object({
   votes: z.array(gameVoteSchema).default([]),
   themeNominations: z.array(themeNominationSchema).default([]),
   lobbies: z.array(lobbySessionSchema).default([]),
+  comments: z.array(jamCommentSchema).default([]),
 });
 
 export const configRepoRefSchema = z.object({

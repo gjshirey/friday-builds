@@ -61,6 +61,11 @@ const api: FridayBuildsApi = {
     close: (lobbyId) => ipcRenderer.invoke(channels.LOBBIES_CLOSE, lobbyId),
     join: (lobbyId) => ipcRenderer.invoke(channels.LOBBIES_JOIN, lobbyId),
   },
+  comments: {
+    add: (input) => ipcRenderer.invoke(channels.COMMENTS_ADD, input),
+    toggleReaction: (input) => ipcRenderer.invoke(channels.COMMENTS_TOGGLE_REACTION, input),
+    delete: (commentId) => ipcRenderer.invoke(channels.COMMENTS_DELETE, commentId),
+  },
   deploy: {
     inspectSource: (sourcePath) => ipcRenderer.invoke(channels.DEPLOY_INSPECT_SOURCE, sourcePath),
     publishBuild: (input) => ipcRenderer.invoke(channels.DEPLOY_PUBLISH_BUILD, input),

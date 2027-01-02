@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type {
-  AddDevlogInput, AppBootstrapData, AppSettings, AuthSession, CastGameVoteInput, CreateJamInput,
+  AddCommentInput, AddDevlogInput, AppBootstrapData, AppSettings, AuthSession, CastGameVoteInput, CreateJamInput,
   DeployGameBuildInput, HostLobbyInput, JamConfigDocument, RunningGameSession, ScaffoldStarterKitInput, SuggestThemeInput,
-  UpdateGameInput, UpdateJamInput,
+  ToggleCommentReactionInput, UpdateGameInput, UpdateJamInput,
 } from '@shared/types/domain';
 import { getClient, isPreview } from '../api/client';
 import { playSfx, setSoundEnabled, type SfxKind } from '../utils/sfx';
@@ -82,6 +82,22 @@ function createActions(
     }, { success: 'Live lobby opened! Friends can now join.', sfx: 'lobby' }),
     closeLobby: (lobbyId: string) => saveConfig('lobby-close:' + lobbyId, () => api.lobbies.close(lobbyId), 'Lobby closed.'),
     joinLobby: (lobbyId: string) => execute('lobby-join:' + lobbyId, () => api.lobbies.join(lobbyId), { success: 'Joining lobby…' }),
+    addComment: (input: AddCommentInput) => saveConfig(
+      'comment-add:' + (input.gameId ?? input.jamId),
+      () => api.comments.add(input),
+      'Comment posted.',
+      'vote',
+    ),
+    toggleCommentReaction: (input: ToggleCommentReactionInput) => saveConfig(
+      'comment-react:' + input.commentId + ':' + input.reaction,
+      () => api.comments.toggleReaction(input),
+      '',
+    ),
+    deleteComment: (commentId: string) => saveConfig(
+      'comment-del:' + commentId,
+      () => api.comments.delete(commentId),
+      'Comment deleted.',
+    ),
     selectFolder: () => api.app.selectFolder('Choose your game build folder'),
     selectZipFile: () => api.app.selectZipFile('Choose your game ZIP'),
     selectImageFile: () => api.app.selectImageFile('Choose cover artwork'),

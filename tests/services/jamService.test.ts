@@ -72,6 +72,7 @@ function testConfig(): JamConfigDocument {
     votes: [],
     themeNominations: [],
     lobbies: [],
+    comments: [],
   };
 }
 
@@ -178,6 +179,25 @@ describe('JamService local mode', () => {
 
     const closed = await jam.closeLobby(opened.lobby.id);
     expect(closed.lobbies).toEqual([]);
+
+    // Comment board: post week + game comment, react, toggle off, delete
+    const withWeekComment = await jam.addComment({ jamId: jamId!, body: 'Good luck everyone!' });
+    expect(withWeekComment.comments).toHaveLength(1);
+    const commentId = withWeekComment.comments[0].id;
+    expect(withWeekComment.comments[0]).toMatchObject({ jamId: jamId!, body: 'Good luck everyone!', authorId: 'local-player' });
+    expect(withWeekComment.comments[0].gameId).toBeUndefined();
+
+    const withGameComment = await jam.addComment({ jamId: jamId!, gameId: 'arena-dash', body: 'Beat Floor 3!' });
+    expect(withGameComment.comments).toHaveLength(2);
+    expect(withGameComment.comments[0].gameId).toBe('arena-dash');
+
+    const reacted = await jam.toggleCommentReaction({ commentId, reaction: 'fire' });
+    expect(reacted.comments.find((c) => c.id === commentId)?.reactions.fire).toEqual(['local-player']);
+    const unreacted = await jam.toggleCommentReaction({ commentId, reaction: 'fire' });
+    expect(unreacted.comments.find((c) => c.id === commentId)?.reactions.fire).toBeUndefined();
+
+    const afterDelete = await jam.deleteComment(commentId);
+    expect(afterDelete.comments.map((c) => c.id)).not.toContain(commentId);
   });
 });
 

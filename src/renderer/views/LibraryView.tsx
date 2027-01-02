@@ -3,6 +3,7 @@ import { ArrowDownToLine, Check, ExternalLink, FolderGit2, FolderOpen, Gamepad2,
 import type { GameProject } from '@shared/types/domain';
 import { formatBytes } from '@shared/utils/semver';
 import { ArtworkVisual } from '../components/ArtworkVisual';
+import { CommentBoard } from '../components/CommentBoard';
 import { BuildStatus, GameAction, GameCard, TransferProgress } from '../components/Games';
 import { LiveLobbiesBar } from '../components/LobbyModal';
 import { Button, EmptyState, ErrorBanner, Modal, PageHeading, StatusPill } from '../components/ui';
@@ -81,6 +82,13 @@ function GameDetails({ game, close, openWorkspace, deployUpdate, rateGame, hostL
         {release.htmlUrl && <Button size="small" variant="ghost" onClick={() => void actions.openExternal(release.htmlUrl)}><ExternalLink /> View GitHub release</Button>}
       </> : <p className="muted">No releases have been published.</p>}
     </div>
+    <CommentBoard
+      jamId={game.jamId}
+      gameId={game.id}
+      title="Comments"
+      placeholder={`Leave feedback, high scores, or notes for ${game.title}…`}
+      compact
+    />
   </Modal>;
 }
 

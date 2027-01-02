@@ -3,6 +3,7 @@ import { Archive, ArrowRight, ArrowUpRight, CalendarPlus, Clock3, Gamepad2, Gith
 import type { Jam } from '@shared/types/domain';
 import { getCountdownParts } from '@shared/utils/semver';
 import { ArtworkVisual } from '../components/ArtworkVisual';
+import { CommentBoard } from '../components/CommentBoard';
 import { GameCard } from '../components/Games';
 import { ArchiveWeekModal, WeekForm } from '../components/JamModals';
 import { LiveLobbiesBar } from '../components/LobbyModal';
@@ -165,6 +166,11 @@ export function DashboardView({ openGame, openLibrary, openVoting, openKits, ope
         </button>
       </div>
     </section>}
+    {jam && <CommentBoard
+      jamId={jam.id}
+      title={`Week #${jam.number} Comment Board`}
+      placeholder={`Share progress, trash talk, or questions for "${jam.theme}"…`}
+    />}
     {pastWeeks.length > 0 && <section className="jam-history">
       <div className="section-heading"><h2>Past Weeks</h2></div>
       <div className="archive-grid">{pastWeeks.map((week) => {

@@ -79,3 +79,62 @@ jobs:
             release/Friday Builds-Setup-${{ env.RELEASE_VERSION }}.exe
             release/Friday Builds-Setup-${{ env.RELEASE_VERSION }}.exe.sha256
             release/Friday Builds-Setup-${{ env.RELEASE_VERSION }}.exe.blockmap
+
+      - name: Notify Discord of launcher update
+        shell: pwsh
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ env.RELEASE_TAG }}
+          RELEASE_VERSION: ${{ env.RELEASE_VERSION }}
+          REPO: ${{ github.repository }}
+        run: |
+          if (-not $env:DISCORD_WEBHOOK_URL) {
+            Write-Host "DISCORD_WEBHOOK_URL secret not configured — skipping Discord notification."
+            exit 0
+          }
+          node -e "
+            (async () => {
+              const tag = process.env.RELEASE_TAG;
+              const ver = process.env.RELEASE_VERSION;
+              const repo = process.env.REPO;
+              const webhook = process.env.DISCORD_WEBHOOK_URL;
+              let notes = 'New launcher improvements and fixes.';
+              try {
+                const res = await fetch('https://api.github.com/repos/' + repo + '/releases/tags/' + encodeURIComponent(tag), {
+                  headers: { Authorization: 'Bearer ' + process.env.GITHUB_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'FridayBuilds-Release' }
+                });
+                if (res.ok) {
+                  const data = await res.json();
+                  if (data.body && data.body.trim()) notes = data.body.trim();
+                }
+              } catch {}
+              if (notes.length > 1400) notes = notes.slice(0, 1400) + '\n…';
+              const releaseUrl = 'https://github.com/' + repo + '/releases/tag/' + encodeURIComponent(tag);
+              const payload = {
+                username: 'Friday Builds',
+                avatar_url: 'https://raw.githubusercontent.com/' + repo + '/main/assets/icon.png',
+                embeds: [{
+                  title: '⚡ Friday Builds ' + tag + ' is out!',
+                  url: releaseUrl,
+                  color: 0xf5b041,
+                  description: notes + '\n\nOpen **Friday Builds → Settings → Check for updates** to update in one click.',
+                  fields: [
+                    { name: 'Version', value: 'v' + ver, inline: true },
+                    { name: 'Release Page', value: '[Download / Notes](' + releaseUrl + ')', inline: true }
+                  ],
+                  timestamp: new Date().toISOString()
+                }]
+              };
+              const post = await fetch(webhook, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+              });
+              if (!post.ok) {
+                console.error('Discord webhook returned HTTP', post.status, await post.text());
+                process.exit(1);
+              }
+              console.log('Posted Discord launcher update notification for', tag);
+            })().catch((err) => { console.error(err); process.exit(1); });
+          "

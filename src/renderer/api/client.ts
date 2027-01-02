@@ -1,6 +1,6 @@
 import type { FridayBuildsApi } from '@shared/ipc/channels';
 import { LOCAL_BUILD_PROTOCOL } from '@shared/constants/fixtures';
-import { castGameVoteInputSchema, createJamInputSchema, deployGameBuildInputSchema, hostLobbyInputSchema, suggestThemeInputSchema } from '@shared/schemas';
+import { addCommentInputSchema, castGameVoteInputSchema, createJamInputSchema, deployGameBuildInputSchema, hostLobbyInputSchema, suggestThemeInputSchema, toggleCommentReactionInputSchema } from '@shared/schemas';
 import type { DownloadProgress, GameProject, InstalledGame, Jam, JamConfigDocument, LauncherUpdateState, LobbySession, ReleaseInfo, RunningGameSession, SyncStatus } from '@shared/types/domain';
 import { isNewerVersion, normalizeVersion, slugify } from '@shared/utils/semver';
 import { createPreviewData } from './preview-data';
@@ -243,6 +243,47 @@ function createPreviewApi(): FridayBuildsApi {
         data.runningGames = [...data.runningGames.filter((s) => s.gameId !== lobby.gameId), session];
         running.emit(data.runningGames);
         return session;
+      },
+    },
+    comments: {
+      async add(raw) {
+        const input = addCommentInputSchema.parse(raw);
+        const jam = getJam(input.jamId);
+        if (input.gameId && getGame(input.gameId).jamId !== jam.id) {
+          throw new Error('This game belongs to a different week.');
+        }
+        const comment = {
+          id: crypto.randomUUID(),
+          jamId: jam.id,
+          ...(input.gameId ? { gameId: input.gameId } : {}),
+          authorId: voterIdFor(data.auth),
+          authorName: voterNameFor(data.auth),
+          ...(data.auth.user?.avatarUrl ? { authorAvatarUrl: data.auth.user.avatarUrl } : {}),
+          body: input.body,
+          reactions: {},
+          createdAt: now(),
+        };
+        return saveConfig({ ...data.config, comments: [comment, ...(data.config.comments ?? [])] });
+      },
+      async toggleReaction(raw) {
+        const input = toggleCommentReactionInputSchema.parse(raw);
+        const voter = voterIdFor(data.auth);
+        const comments = (data.config.comments ?? []).map((entry) => {
+          if (entry.id !== input.commentId) return entry;
+          const existing = entry.reactions[input.reaction] ?? [];
+          const next = existing.includes(voter) ? existing.filter((id) => id !== voter) : [...existing, voter];
+          const reactions = { ...entry.reactions };
+          if (next.length) reactions[input.reaction] = next;
+          else delete reactions[input.reaction];
+          return { ...entry, reactions };
+        });
+        return saveConfig({ ...data.config, comments });
+      },
+      async delete(commentId) {
+        const voter = voterIdFor(data.auth);
+        const target = (data.config.comments ?? []).find((entry) => entry.id === commentId);
+        if (target && target.authorId !== voter) throw new Error('Only the author can delete this comment.');
+        return saveConfig({ ...data.config, comments: (data.config.comments ?? []).filter((entry) => entry.id !== commentId) });
       },
     },
     deploy: {

@@ -6,9 +6,10 @@ import { z } from 'zod';
 import type { IBuildDistributionService, ILauncherUpdaterService, IStarterKitService } from '@shared/contracts/services';
 import { IPC_CHANNELS as channels } from '@shared/ipc/channels';
 import {
-  addDevlogInputSchema, appSettingsSchema, castGameVoteInputSchema, createJamInputSchema, deployGameBuildInputSchema,
-  gameProjectSchema, hostLobbyInputSchema, jamSchema, lobbyAddressRegex, lobbyRoomCodeRegex, registerGameInputSchema,
-  scaffoldStarterKitInputSchema, suggestThemeInputSchema,
+  addCommentInputSchema, addDevlogInputSchema, appSettingsSchema, castGameVoteInputSchema, createJamInputSchema,
+  deployGameBuildInputSchema, gameProjectSchema, hostLobbyInputSchema, jamSchema, lobbyAddressRegex,
+  lobbyRoomCodeRegex, registerGameInputSchema, scaffoldStarterKitInputSchema, suggestThemeInputSchema,
+  toggleCommentReactionInputSchema,
 } from '@shared/schemas';
 import type { AuthSession, NetworkHints, PathActionResult, SelectedImageFile } from '@shared/types/domain';
 import { isSafeGameId } from '../services/distribution/installPaths';
@@ -271,6 +272,10 @@ export function registerIpcHandlers({
       if (launchMinimizesLauncher && !window.isDestroyed()) window.minimize();
       return session;
     },
+
+    [channels.COMMENTS_ADD]: (_window, input) => jamService.addComment(addCommentInputSchema.parse(input)),
+    [channels.COMMENTS_TOGGLE_REACTION]: (_window, input) => jamService.toggleCommentReaction(toggleCommentReactionInputSchema.parse(input)),
+    [channels.COMMENTS_DELETE]: (_window, id) => jamService.deleteComment(text.parse(id)),
 
     [channels.DEPLOY_INSPECT_SOURCE]: (_window, source) => jamService.inspectBuildSource(localPath.parse(source)),
     [channels.DEPLOY_PUBLISH_BUILD]: (_window, input) => jamService.deployGameBuild(

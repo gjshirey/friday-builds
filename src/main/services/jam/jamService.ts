@@ -5,6 +5,7 @@ import { LOCAL_BUILD_PROTOCOL } from '@shared/constants/fixtures';
 import type { IJamBackendService, ISettingsStore } from '@shared/contracts/services';
 import { deployGameBuildInputSchema, jamConfigDocumentSchema, registerGameInputSchema } from '@shared/schemas';
 import type {
+  AddCommentInput,
   AddDevlogInput,
   AppSettings,
   CastGameVoteInput,
@@ -20,6 +21,7 @@ import type {
   RepoDiscoveryResult,
   SuggestThemeInput,
   SyncStatus,
+  ToggleCommentReactionInput,
   UpdateGameInput,
   UpdateJamInput,
 } from '@shared/types/domain';
@@ -50,6 +52,7 @@ function emptyConfig(): JamConfigDocument {
     votes: [],
     themeNominations: [],
     lobbies: [],
+    comments: [],
   };
 }
 
@@ -320,6 +323,25 @@ export class JamService implements IJamBackendService {
 
   closeLobby(lobbyId: string): Promise<JamConfigDocument> {
     return this.mutate('Close live lobby', (config) => mutation.closeLobby(config, lobbyId));
+  }
+
+  addComment(input: AddCommentInput): Promise<JamConfigDocument> {
+    return this.mutate('Post comment', async (config, now) => {
+      const user = (await this.auth.getSession()).user;
+      mutation.addComment(config, input, { ...mutation.voterIdentity(user), avatarUrl: user?.avatarUrl }, now);
+    });
+  }
+
+  toggleCommentReaction(input: ToggleCommentReactionInput): Promise<JamConfigDocument> {
+    return this.mutate('React to comment', async (config) => {
+      mutation.toggleCommentReaction(config, input, mutation.voterIdentity((await this.auth.getSession()).user));
+    });
+  }
+
+  deleteComment(commentId: string): Promise<JamConfigDocument> {
+    return this.mutate('Delete comment', async (config) => {
+      mutation.deleteComment(config, commentId, mutation.voterIdentity((await this.auth.getSession()).user));
+    });
   }
 
   inspectBuildSource(sourcePath: string) {

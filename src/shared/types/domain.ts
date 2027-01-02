@@ -208,6 +208,31 @@ export interface SelectedImageFile {
   dataUrl: string;
 }
 
+export type CommentReactionKey = 'fire' | 'trophy' | 'skull' | 'gamepad';
+
+export interface JamComment {
+  id: string;
+  jamId: string;
+  gameId?: string;
+  authorId: string;
+  authorName: string;
+  authorAvatarUrl?: string;
+  body: string;
+  reactions: Partial<Record<CommentReactionKey, string[]>>;
+  createdAt: string;
+}
+
+export interface AddCommentInput {
+  jamId: string;
+  gameId?: string;
+  body: string;
+}
+
+export interface ToggleCommentReactionInput {
+  commentId: string;
+  reaction: CommentReactionKey;
+}
+
 export interface JamConfigDocument {
   schemaVersion: 1;
   communityName: string;
@@ -219,6 +244,7 @@ export interface JamConfigDocument {
   votes: GameVote[];
   themeNominations: ThemeNomination[];
   lobbies: LobbySession[];
+  comments: JamComment[];
 }
 
 export type InstallState =

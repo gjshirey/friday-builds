@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
-  addDevlogInputSchema, castGameVoteInputSchema, createJamInputSchema, gameProjectSchema, hostLobbyInputSchema,
-  jamSchema, suggestThemeInputSchema,
+  addCommentInputSchema, addDevlogInputSchema, castGameVoteInputSchema, createJamInputSchema, gameProjectSchema,
+  hostLobbyInputSchema, jamSchema, suggestThemeInputSchema, toggleCommentReactionInputSchema,
 } from '@shared/schemas';
 import type {
+  AddCommentInput,
   AddDevlogInput,
   AuthUser,
   CastGameVoteInput,
@@ -16,6 +17,7 @@ import type {
   LobbySession,
   RegisterGameInput,
   SuggestThemeInput,
+  ToggleCommentReactionInput,
   UpdateGameInput,
   UpdateJamInput,
 } from '@shared/types/domain';
@@ -137,6 +139,57 @@ export function openLobby(config: JamConfigDocument, rawInput: HostLobbyInput, h
 
 export function closeLobby(config: JamConfigDocument, lobbyId: string) {
   config.lobbies = (config.lobbies ?? []).filter((entry) => entry.id !== lobbyId);
+}
+
+export function addComment(
+  config: JamConfigDocument,
+  rawInput: AddCommentInput,
+  author: Voter & { avatarUrl?: string },
+  now: string,
+) {
+  const input = addCommentInputSchema.parse(rawInput);
+  const jam = getJam(config, input.jamId);
+  if (input.gameId) {
+    const game = getGame(config, input.gameId);
+    if (game.jamId !== jam.id) throw new Error('The game does not belong to this jam.');
+  }
+  config.comments = config.comments ?? [];
+  config.comments.unshift({
+    id: randomUUID(),
+    jamId: jam.id,
+    ...(input.gameId ? { gameId: input.gameId } : {}),
+    authorId: author.voterId,
+    authorName: author.voterName,
+    ...(author.avatarUrl ? { authorAvatarUrl: author.avatarUrl } : {}),
+    body: input.body,
+    reactions: {},
+    createdAt: now,
+  });
+}
+
+export function toggleCommentReaction(
+  config: JamConfigDocument,
+  rawInput: ToggleCommentReactionInput,
+  voter: Voter,
+) {
+  const input = toggleCommentReactionInputSchema.parse(rawInput);
+  const comment = (config.comments ?? []).find((entry) => entry.id === input.commentId);
+  if (!comment) throw new Error('Comment not found.');
+  const existing = comment.reactions[input.reaction] ?? [];
+  const next = existing.includes(voter.voterId)
+    ? existing.filter((id) => id !== voter.voterId)
+    : [...existing, voter.voterId];
+  if (next.length) comment.reactions[input.reaction] = next;
+  else delete comment.reactions[input.reaction];
+}
+
+export function deleteComment(config: JamConfigDocument, commentId: string, voter: Voter) {
+  const comment = (config.comments ?? []).find((entry) => entry.id === commentId);
+  if (!comment) return;
+  if (comment.authorId !== voter.voterId) {
+    throw new Error('Only the author can delete this comment.');
+  }
+  config.comments = (config.comments ?? []).filter((entry) => entry.id !== commentId);
 }
 
 export function getGame(config: JamConfigDocument, id: string): GameProject {

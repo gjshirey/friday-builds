@@ -1,4 +1,5 @@
 import type {
+  AddCommentInput,
   AddDevlogInput,
   AppSettings,
   AuthSession,
@@ -25,6 +26,7 @@ import type {
   StarterKitInfo,
   SuggestThemeInput,
   SyncStatus,
+  ToggleCommentReactionInput,
   UpdateGameInput,
   UpdateJamInput,
 } from '../types/domain';
@@ -82,6 +84,9 @@ export interface IJamBackendService {
   revealJamResults(jamId: string): Promise<JamConfigDocument>;
   openLobby(input: HostLobbyInput): Promise<{ config: JamConfigDocument; lobby: LobbySession }>;
   closeLobby(lobbyId: string): Promise<JamConfigDocument>;
+  addComment(input: AddCommentInput): Promise<JamConfigDocument>;
+  toggleCommentReaction(input: ToggleCommentReactionInput): Promise<JamConfigDocument>;
+  deleteComment(commentId: string): Promise<JamConfigDocument>;
   inspectBuildSource(sourcePath: string): Promise<InspectBuildSourceResult>;
   deployGameBuild(input: DeployGameBuildInput): Promise<DeployGameBuildResult>;
   getDownloadAuthHeaders(url: string): Promise<Record<string, string>>;

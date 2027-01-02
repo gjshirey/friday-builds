@@ -1,4 +1,5 @@
 import type {
+  AddCommentInput,
   AddDevlogInput,
   AppBootstrapData,
   AppSettings,
@@ -29,6 +30,7 @@ import type {
   StarterKitInfo,
   SuggestThemeInput,
   SyncStatus,
+  ToggleCommentReactionInput,
   UpdateGameInput,
   UpdateJamInput,
 } from '../types/domain';
@@ -72,6 +74,10 @@ export const IPC_CHANNELS = {
   LOBBIES_OPEN: 'lobbies:open',
   LOBBIES_CLOSE: 'lobbies:close',
   LOBBIES_JOIN: 'lobbies:join',
+
+  COMMENTS_ADD: 'comments:add',
+  COMMENTS_TOGGLE_REACTION: 'comments:toggleReaction',
+  COMMENTS_DELETE: 'comments:delete',
 
   DEPLOY_INSPECT_SOURCE: 'deploy:inspectSource',
   DEPLOY_PUBLISH_BUILD: 'deploy:publishBuild',
@@ -146,6 +152,11 @@ export interface FridayBuildsApi {
     open(input: HostLobbyInput): Promise<{ config: JamConfigDocument; lobby: LobbySession }>;
     close(lobbyId: string): Promise<JamConfigDocument>;
     join(lobbyId: string): Promise<RunningGameSession>;
+  };
+  comments: {
+    add(input: AddCommentInput): Promise<JamConfigDocument>;
+    toggleReaction(input: ToggleCommentReactionInput): Promise<JamConfigDocument>;
+    delete(commentId: string): Promise<JamConfigDocument>;
   };
   deploy: {
     inspectSource(sourcePath: string): Promise<InspectBuildSourceResult>;

@@ -12,7 +12,7 @@ export function createPreviewData(): AppBootstrapData {
     syncStatus: { state: 'idle', source: 'cache', lastSyncedAt: null },
     config: {
       schemaVersion: 1, communityName: 'Friday Builds', updatedAt: new Date().toISOString(),
-      activeJamId: null, developers: [], jams: [], games: [], votes: [], themeNominations: [], lobbies: [],
+      activeJamId: null, developers: [], jams: [], games: [], votes: [], themeNominations: [], lobbies: [], comments: [],
     },
     installedGames: {}, activeDownloads: [], runningGames: [],
     launcherUpdate: { phase: 'idle', currentVersion: '0.1.0' },
